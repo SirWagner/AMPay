@@ -235,6 +235,7 @@ else if (Model.Status == LoanStatus.Approved)
                 <form asp-controller="EMandates" asp-action="Send" asp-route-loanId="@Model.Id" method="post" style="display:inline"
                       onsubmit="return confirm('Send a Netcash eMandate? The client signs it in their app with a PIN Netcash sends to their cell, and it goes onto the debit order masterfile.');">
                     <button type="submit" class="btn btn-outline">Send eMandate (client signs online)</button>
+                    <label class="small" style="margin-left:6px;"><input type="checkbox" name="pinByEmail" value="true" /> PIN by email</label>
                 </form>
                 <a asp-controller="EMandates" asp-action="Setup" class="small">eMandate setup</a>
             }

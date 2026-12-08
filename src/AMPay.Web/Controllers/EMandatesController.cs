@@ -38,7 +38,7 @@ public class EMandatesController : Controller
     [ValidateAntiForgeryToken]
     [Authorize(Policy = AppPolicies.CanCapture)]
     public async Task<IActionResult> Send(Guid loanId, [FromServices] INetcashDebitOrderService netcash, [FromServices] ClientPortalPublisher publisher,
-        [FromServices] INetcashSecretStore secrets, [FromServices] EMandateWatcher watcher)
+        [FromServices] INetcashSecretStore secrets, [FromServices] EMandateWatcher watcher, bool pinByEmail = false)
     {
         var loan = await _db.Loans
             .Include(l => l.Client).ThenInclude(c => c!.Addresses)
@@ -50,7 +50,9 @@ public class EMandatesController : Controller
         _tenant.EnsureCanAccess(loan.TenantId);
 
         var client = loan.Client;
-        var back = RedirectToAction("Details", "Loans", new { id = loanId });
+        IActionResult back = Request.Headers.Referer.ToString().Contains("/TestRun", StringComparison.OrdinalIgnoreCase)
+            ? RedirectToAction("Index", "TestRun")
+            : RedirectToAction("Details", "Loans", new { id = loanId });
         var bank = client.BankAccounts.OrderByDescending(b => b.IsPrimary).FirstOrDefault();
         var mobile = ClientStatementBuilder.MobileOf(client);
         var first = loan.FirstCollectionDate ?? loan.Schedule.OrderBy(s => s.InstalmentNumber).FirstOrDefault()?.DueDate;
@@ -67,7 +69,11 @@ public class EMandatesController : Controller
             .OrderByDescending(c => c.Status == ContractStatus.Signed).ThenByDescending(c => c.CreatedUtc)
             .Select(c => c.Reference).FirstOrDefaultAsync();
 
-        var reference = NetcashReference.Clean(loan.LoanNumber);
+        // Prefixed with the business, so two businesses on one Netcash account never share a reference.
+        var business = await _db.Tenants.AsNoTracking().Where(t => t.Id == loan.TenantId).Select(t => t.TradingName ?? t.Name).FirstAsync();
+        var reference = NetcashReference.Clean(new string(business.Where(char.IsAsciiLetterOrDigit).Take(3).ToArray()) + loan.LoanNumber);
+        var email = pinByEmail ? client.Addresses.Select(a => a.EmailAddress).FirstOrDefault(e => !string.IsNullOrWhiteSpace(e)) : null;
+        if (pinByEmail && email is null) { TempData["Error"] = "The client has no email address to send the PIN to."; return back; }
         var amount = loan.Schedule.Count > 0 ? loan.Schedule.Max(s => s.InstalmentTotal) : loan.FirstInstalment;
         var day = loan.CollectionDay is { Length: > 0 } d && (d == "LDOM" || int.TryParse(d, out _)) ? (d == "LDOM" ? d : d.PadLeft(2, '0')) : first.Value.Day.ToString("00");
 
@@ -88,7 +94,8 @@ public class EMandatesController : Controller
             Surname = client.Surname,
             IdNumber = client.IdNumber,
             MobileNumber = "0" + mobile![2..],
-            // No email: given one, Netcash sends the signing PIN there instead of to the cell (seen 2026-11-24).
+            // Given an email, Netcash sends the signing PIN there instead of to the cell (seen 2026-11-24).
+            EmailAddress = email,
             DebitFrequency = loan.Frequency,
             CommencementMonth = first.Value.Month,
             CommencementDay = day,
