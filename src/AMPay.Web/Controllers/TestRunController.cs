@@ -35,7 +35,7 @@ public class TestRunController : Controller
         ViewData["Title"] = "eMandate test run";
         ViewBag.Tenants = await _db.Tenants.AsNoTracking().Where(t => !t.IsPlatformOwner).OrderBy(t => t.Name).ToListAsync();
         ViewBag.Recent = await _db.Loans.AsNoTracking().Include(l => l.Client).Include(l => l.Mandate)
-            .Where(l => l.Client!.FirstName == "Test" && l.Client.Surname.StartsWith("eMandate"))
+            .Where(l => l.DecisionNotes == "Test run")
             .OrderByDescending(l => l.CreatedUtc).Take(30).ToListAsync();
         return View(new TestRunModel());
     }
@@ -50,7 +50,21 @@ public class TestRunController : Controller
         var package = await _db.CreditPackages.AsNoTracking().Where(p => p.TenantId == model.TenantId && p.IsActive)
             .OrderBy(p => p.Tier).FirstOrDefaultAsync();
 
+        // An existing client: their own details, email, cell and bank account are used.
+        Client? existing = null;
+        if (!string.IsNullOrWhiteSpace(model.ClientNumber))
+        {
+            existing = await _db.Clients.Include(c => c.Addresses).Include(c => c.BankAccounts)
+                .FirstOrDefaultAsync(c => c.TenantId == model.TenantId && c.ClientNumber == model.ClientNumber.Trim());
+            foreach (var key in new[] { nameof(model.Email), nameof(model.Cell), nameof(model.AccountHolder), nameof(model.BankName), nameof(model.BranchCode), nameof(model.AccountNumber) })
+                ModelState.Remove(key);
+        }
+
         var problem = tenant is null ? "Choose a business."
+            : model.ClientNumber is { Length: > 0 } && existing is null ? $"No client {model.ClientNumber} at this business."
+            : existing is not null && existing.BankAccounts.Count == 0 ? "That client has no bank account captured."
+            : existing is null && new[] { model.Email, model.Cell, model.AccountHolder, model.BankName, model.BranchCode, model.AccountNumber }.Any(string.IsNullOrWhiteSpace)
+                ? "Fill in the email, cell and bank account for the new test clients, or give an existing client number."
             : string.IsNullOrWhiteSpace(tenant.NcrNumber) ? "The business needs its NCR number before a quote can be issued."
             : package is null ? "The business has no active credit package."
             : !ModelState.IsValid ? "Check the fields."
@@ -69,30 +83,8 @@ public class TestRunController : Controller
 
         for (var i = 1; i <= model.Count; i++)
         {
-            var dob = new DateTime(1975, 1, 1).AddDays(rnd.Next(0, 365 * 25));
-            var client = new Client
-            {
-                TenantId = tenant!.Id, ClientNumber = $"T{stamp}{i}", Title = "Mr",
-                FirstName = "Test", Surname = $"eMandate {stamp}-{i}",
-                IdNumber = FictionalSaId(dob), IsSaIdNumber = true, DateOfBirth = dob, Gender = "Male",
-                Status = ClientStatus.Active, CreatedByUserId = user,
-                Financial = new ClientFinancial { GrossMonthlyIncome = 30_000m, NetMonthlyIncome = 24_000m, TotalMonthlyExpenses = 8_000m, TotalMonthlyDebtRepayments = 0m },
-                Employment = new ClientEmployment { EmployerName = "Test Employer (Pty) Ltd", Occupation = "Tester", SalaryDay = 25, EmploymentType = "Permanent" },
-                OtherDetails = new ClientOtherDetails { DataProcessingConsent = true, DataProcessingConsentUtc = DateTime.UtcNow }
-            };
-            client.Addresses.Add(new ClientAddress
-            {
-                AddressType = AddressType.Physical, Line1 = $"{i} Test Street", Suburb = "Sandton", City = "Johannesburg",
-                Province = "Gauteng", PostalCode = "2196", MobileNumber = model.Cell.Trim(), EmailAddress = model.Email.Trim()
-            });
-            client.BankAccounts.Add(new ClientBankAccount
-            {
-                AccountHolderName = model.AccountHolder.Trim(), BankName = model.BankName.Trim(), BranchCode = model.BranchCode.Trim(),
-                AccountNumber = model.AccountNumber.Trim(), AccountType = model.AccountType, IsPrimary = true
-            });
-            foreach (var type in new[] { DocumentType.IdDocument, DocumentType.Payslip })
-                client.Documents.Add(new ClientDocument { DocumentType = type, FileName = $"test-{type}.pdf", StoragePath = "test/not-stored", SizeBytes = 1, ReviewStatus = DocumentReviewStatus.Approved });
-            _db.Clients.Add(client);
+            var client = existing ?? NewTestClient(model, tenant!.Id, stamp, i, user);
+            if (existing is null) _db.Clients.Add(client);
 
             var quote = pricing.Quote(new LoanQuoteRequest(1_000m + 500m * (i - 1), 3, LoanOrigination.DefaultFirstCollectionDate(25, today)), package!);
             var highest = await _db.Loans.AsNoTracking()
@@ -125,8 +117,36 @@ public class TestRunController : Controller
             }
         }
 
-        TempData["Success"] = $"Created {model.Count} test client(s) under {tenant!.Name}: {string.Join(", ", made)}. Send each one's eMandate from the list below.";
+        TempData["Success"] = $"Created {model.Count} test loan(s) under {tenant!.Name}{(existing is null ? "" : $" for {existing.FirstName} {existing.Surname}")}: {string.Join(", ", made)}. Send each one's eMandate from the list below.";
         return RedirectToAction(nameof(Index));
+    }
+
+    private static Client NewTestClient(TestRunModel model, Guid tenantId, string stamp, int i, string? user)
+    {
+        var dob = new DateTime(1975, 1, 1).AddDays(Random.Shared.Next(0, 365 * 25));
+        var client = new Client
+        {
+            TenantId = tenantId, ClientNumber = $"T{stamp}{i}", Title = "Mr",
+            FirstName = "Test", Surname = $"eMandate {stamp}-{i}",
+            IdNumber = FictionalSaId(dob), IsSaIdNumber = true, DateOfBirth = dob, Gender = "Male",
+            Status = ClientStatus.Active, CreatedByUserId = user,
+            Financial = new ClientFinancial { GrossMonthlyIncome = 30_000m, NetMonthlyIncome = 24_000m, TotalMonthlyExpenses = 8_000m, TotalMonthlyDebtRepayments = 0m },
+            Employment = new ClientEmployment { EmployerName = "Test Employer (Pty) Ltd", Occupation = "Tester", SalaryDay = 25, EmploymentType = "Permanent" },
+            OtherDetails = new ClientOtherDetails { DataProcessingConsent = true, DataProcessingConsentUtc = DateTime.UtcNow }
+        };
+        client.Addresses.Add(new ClientAddress
+        {
+            AddressType = AddressType.Physical, Line1 = $"{i} Test Street", Suburb = "Sandton", City = "Johannesburg",
+            Province = "Gauteng", PostalCode = "2196", MobileNumber = model.Cell.Trim(), EmailAddress = model.Email.Trim()
+        });
+        client.BankAccounts.Add(new ClientBankAccount
+        {
+            AccountHolderName = model.AccountHolder.Trim(), BankName = model.BankName.Trim(), BranchCode = model.BranchCode.Trim(),
+            AccountNumber = model.AccountNumber.Trim(), AccountType = model.AccountType, IsPrimary = true
+        });
+        foreach (var type in new[] { DocumentType.IdDocument, DocumentType.Payslip })
+            client.Documents.Add(new ClientDocument { DocumentType = type, FileName = $"test-{type}.pdf", StoragePath = "test/not-stored", SizeBytes = 1, ReviewStatus = DocumentReviewStatus.Approved });
+        return client;
     }
 
     /// <summary>A fictional SA ID with a valid check digit.</summary>
@@ -148,11 +168,14 @@ public class TestRunModel
 {
     [Required] public Guid TenantId { get; set; }
     [Range(1, 5)] public int Count { get; set; } = 3;
-    [Required, EmailAddress, Display(Name = "Email for every test client (the signing PIN goes here)")] public string Email { get; set; } = "";
-    [Required, Display(Name = "Cell number for every test client")] public string Cell { get; set; } = "";
-    [Required, Display(Name = "Account holder")] public string AccountHolder { get; set; } = "";
-    [Required, Display(Name = "Bank")] public string BankName { get; set; } = "";
-    [Required, Display(Name = "Branch code")] public string BranchCode { get; set; } = "";
-    [Required, Display(Name = "Account number")] public string AccountNumber { get; set; } = "";
+
+    /// <summary>An existing client's number: give them the test loans instead of creating test clients.</summary>
+    [Display(Name = "Existing client number (optional)")] public string? ClientNumber { get; set; }
+    [EmailAddress, Display(Name = "Email for every test client (the signing PIN goes here)")] public string Email { get; set; } = "";
+    [Display(Name = "Cell number for every test client")] public string Cell { get; set; } = "";
+    [Display(Name = "Account holder")] public string AccountHolder { get; set; } = "";
+    [Display(Name = "Bank")] public string BankName { get; set; } = "";
+    [Display(Name = "Branch code")] public string BranchCode { get; set; } = "";
+    [Display(Name = "Account number")] public string AccountNumber { get; set; } = "";
     [Display(Name = "Account type")] public BankAccountType AccountType { get; set; } = BankAccountType.Cheque;
 }

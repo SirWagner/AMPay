@@ -22,8 +22,13 @@
                 </select>
             </div>
             <div class="field">
-                <label asp-for="Count">How many test clients</label>
+                <label asp-for="Count">How many test loans</label>
                 <input asp-for="Count" type="number" min="1" max="5" />
+            </div>
+            <div class="field">
+                <label asp-for="ClientNumber"></label>
+                <input asp-for="ClientNumber" placeholder="e.g. 0001" />
+                <span class="hint small muted">Give this client the test loans, with their own email, cell and bank account. Leave empty to create test clients from the fields below.</span>
             </div>
             <div class="field"><label asp-for="Email"></label><input asp-for="Email" type="email" /></div>
             <div class="field"><label asp-for="Cell"></label><input asp-for="Cell" type="tel" placeholder="082 123 4567" /></div>
