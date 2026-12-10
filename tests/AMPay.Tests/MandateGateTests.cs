@@ -64,6 +64,24 @@ public class MandateGateTests
     public void NetcashsAnswer_DecidesTheMandate(string statuses, MandateStatus? expected) =>
         Assert.Equal(expected, EMandateChecker.Decide(statuses.Split(',', StringSplitOptions.RemoveEmptyEntries)));
 
+    [Theory]
+    [InlineData("Accepted", MandateStatus.Authenticated)]
+    [InlineData("Rejected", MandateStatus.Rejected)]
+    [InlineData("Cancelled", MandateStatus.Cancelled)]
+    [InlineData("Pending", MandateStatus.AwaitingDebtorAuthentication)]
+    public void NetcashsDebiCheckStatus_MapsOrLeavesAlone(string status, MandateStatus expected) =>
+        Assert.Equal(expected, EMandateChecker.DecideDebiCheck(status, MandateStatus.AwaitingDebtorAuthentication));
+
+    [Fact]
+    public void ANetcashErrorCode_IsAFailure_NotASilentEmptyAnswer()
+    {
+        const string xml = @"<s:Envelope xmlns:s=""http://schemas.xmlsoap.org/soap/envelope/""><s:Body><DebiCheckAuthenticateResponse xmlns=""http://tempuri.org/""><DebiCheckAuthenticateResult xmlns:a=""http://schemas.datacontract.org/2004/07/NC.DG.TMS.C.WCF.NIWS""><a:ErrorCode>200</a:ErrorCode></DebiCheckAuthenticateResult></DebiCheckAuthenticateResponse></s:Body></s:Envelope>";
+        var r = AMPay.Infrastructure.Netcash.LiveNetcashDebiCheckService.ParseAuthenticate(xml);
+        Assert.False(r.Success);
+        Assert.Equal("200", r.Code);
+        Assert.Contains("code 200", r.Message);
+    }
+
     private static AppDbContext Db() =>
         new(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase($"gate-{Guid.NewGuid()}").Options);
 }

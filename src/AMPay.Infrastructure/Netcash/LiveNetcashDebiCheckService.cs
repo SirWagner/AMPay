@@ -91,7 +91,8 @@ public class LiveNetcashDebiCheckService : INetcashDebiCheckService
             El("BranchCode", r.BranchCode) +
             El("BankAccountNumber", r.BankAccountNumber) +
             El("BankAccountType", r.BankAccountType == BankAccountType.Savings ? "Savings" : "Current") +
-            El("MobileNumber", r.MobileNumber) +
+            // Netcash's guide: web-service cell numbers start with 27 (27821234567).
+            El("MobileNumber", AMPay.Domain.Portal.PortalApi.NormaliseMobile(r.MobileNumber) ?? r.MobileNumber) +
             El("EmailAddress", r.EmailAddress ?? "") +
             El("CollectionAmount", r.CollectionAmount.ToString("0.00", CultureInfo.InvariantCulture)) +
             El("FirstCollectionDiffers", r.FirstCollectionDiffers ? "true" : "false") +
@@ -125,6 +126,13 @@ public class LiveNetcashDebiCheckService : INetcashDebiCheckService
         XNamespace n = Niws;
         string? V(string name) => r.Element(n + name)?.Value.Trim() is { Length: > 0 } v ? v : null;
         var messages = Messages(r);
+
+        // Netcash's own verdict on the call comes first: anything but 000 never reached a bank.
+        var errorCode = V("ErrorCode");
+        if (errorCode is not null && errorCode != NetcashCodes.Success)
+            return NetcashResult<DebiCheckAuthenticateResponse>.Fail(errorCode,
+                $"Netcash did not send the mandate (code {errorCode}: {NetcashCodes.Describe(errorCode)})" +
+                (messages.Count > 0 ? ": " + string.Join("; ", messages) : "."));
 
         var data = new DebiCheckAuthenticateResponse
         {

@@ -16,12 +16,62 @@ public class EMandateChecker
     private readonly AppDbContext _db;
     private readonly INetcashDebitOrderService _netcash;
     private readonly INetcashSecretStore _secrets;
+    private readonly INetcashDebiCheckService? _debiCheck;
 
-    public EMandateChecker(AppDbContext db, INetcashDebitOrderService netcash, INetcashSecretStore secrets)
+    public EMandateChecker(AppDbContext db, INetcashDebitOrderService netcash, INetcashSecretStore secrets, INetcashDebiCheckService? debiCheck = null)
     {
         _db = db;
         _netcash = netcash;
         _secrets = secrets;
+        _debiCheck = debiCheck;
+    }
+
+    /// <summary>
+    /// DebiCheck mandates the bank has not answered on yet: asks Netcash for each one's current
+    /// status by its contract reference. Also how a postback is confirmed - its body is never trusted.
+    /// </summary>
+    public async Task<int> CheckDebiCheckAsync(Guid tenantId, Guid? onlyMandate = null, CancellationToken ct = default)
+    {
+        if (_debiCheck is null) return 0;
+        var waiting = await _db.Mandates
+            .Where(m => m.TenantId == tenantId && m.MandateType != MandateType.NetcashEMandate && m.ContractReference != null &&
+                        (onlyMandate == null ? (m.Status == MandateStatus.SubmittedToBank || m.Status == MandateStatus.AwaitingDebtorAuthentication) : m.Id == onlyMandate))
+            .ToListAsync(ct);
+        if (waiting.Count == 0) return 0;
+
+        var key = await KeyAsync(_db, _secrets, tenantId, ct) ?? string.Empty;
+        var updated = 0;
+        foreach (var m in waiting)
+        {
+            var status = await _debiCheck.GetAuthenticationStatusAsync(key, m.ContractReference!, ct);
+            if (!status.Success || status.Data is null) continue;
+
+            var to = DecideDebiCheck(status.Data, m.Status);
+            if (to == m.Status) continue;
+
+            _db.MandateEvents.Add(new MandateEvent
+            {
+                MandateId = m.Id, EventType = "DebiCheckChecked", FromStatus = m.Status, ToStatus = to,
+                Detail = $"Netcash status {status.Data}. {status.Message}".Trim()
+            });
+            m.Status = to;
+            if (to == MandateStatus.Authenticated) m.AuthenticatedUtc ??= DateTime.UtcNow;
+            if (to == MandateStatus.Cancelled) m.CancelledUtc ??= DateTime.UtcNow;
+            m.ResponseMessage = status.Message;
+            updated++;
+        }
+        if (updated > 0) await _db.SaveChangesAsync(ct);
+        return updated;
+    }
+
+    /// <summary>Netcash's DebiCheck status words to ours. Anything unrecognised leaves the mandate as it is.</summary>
+    public static MandateStatus DecideDebiCheck(string netcashStatus, MandateStatus current)
+    {
+        var s = netcashStatus.Trim().ToUpperInvariant();
+        return s.Contains("CANCEL") ? MandateStatus.Cancelled
+            : s.Contains("REJECT") || s.Contains("DECLIN") ? MandateStatus.Rejected
+            : s.Contains("ACCEPT") || s.Contains("AUTHENTICATED") || s.Contains("ACTIVE") ? MandateStatus.Authenticated
+            : current;
     }
 
     public record Outcome(int Updated, int StillWaiting, string? Error);
@@ -122,8 +172,12 @@ public class EMandateWatcher
                 try
                 {
                     using var scope = _scopes.CreateScope();
-                    var outcome = await scope.ServiceProvider.GetRequiredService<EMandateChecker>().CheckAsync(tenantId, ct);
-                    if (outcome.StillWaiting == 0) return;
+                    var checker = scope.ServiceProvider.GetRequiredService<EMandateChecker>();
+                    var outcome = await checker.CheckAsync(tenantId, ct);
+                    await checker.CheckDebiCheckAsync(tenantId, ct: ct);
+                    if (outcome.StillWaiting == 0 && !await scope.ServiceProvider.GetRequiredService<AppDbContext>().Mandates.AnyAsync(m =>
+                            m.TenantId == tenantId && m.ContractReference != null &&
+                            (m.Status == MandateStatus.SubmittedToBank || m.Status == MandateStatus.AwaitingDebtorAuthentication), ct)) return;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

@@ -335,6 +335,8 @@ public class MandatesController : Controller
             "TT1 real-time authentication submitted.");
 
         var result = await _debiCheck.AuthenticateRealTimeAsync(serviceKey, request);
+        // Not answered in the call: keep asking Netcash for a while, in case the postback never comes.
+        HttpContext.RequestServices.GetRequiredService<AMPay.Web.Services.EMandateWatcher>().Watch(client.TenantId);
 
         mandate.ErrorCode = result.Code;
         mandate.ResponseMessage = result.Message;
