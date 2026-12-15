@@ -239,6 +239,7 @@ public static class ClientStatementBuilder
         Method: c.Channel switch
         {
             CollectionChannel.DebiCheck => "Debit order (DebiCheck)",
+            CollectionChannel.DebitOrder => "Debit order",
             CollectionChannel.PayNow => "Online payment (Pay Now)",
             _ => "Payment received"
         },

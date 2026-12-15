@@ -65,7 +65,7 @@ public class ActivityRecorder : SaveChangesInterceptor
         var loan = LocalLoan(db, c.LoanId);
         var who = ClientName(db, loan?.ClientId);
         var number = loan?.LoanNumber ?? "a loan";
-        var how = c.Channel switch { CollectionChannel.DebiCheck => "debit order", CollectionChannel.PayNow => "Pay Now", _ => "payment" };
+        var how = c.Channel switch { CollectionChannel.DebiCheck => "DebiCheck debit", CollectionChannel.DebitOrder => "debit order", CollectionChannel.PayNow => "Pay Now", _ => "payment" };
 
         return c.Status switch
         {

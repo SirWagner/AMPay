@@ -168,7 +168,7 @@ public class LoanLedgerService
             }
 
             var existing = loan.Collections.FirstOrDefault(c =>
-                c.Channel == CollectionChannel.DebiCheck && c.ActionDate.Date == date &&
+                c.Channel is CollectionChannel.DebiCheck or CollectionChannel.DebitOrder && c.ActionDate.Date == date &&
                 (entry is null ? c.ScheduleEntryId == null : c.ScheduleEntryId == entry.Id));
 
             var row = existing ?? new LoanCollection

@@ -365,7 +365,9 @@ public enum CollectionChannel
     /// <summary>A Netcash Pay Now checkout (card, Instant EFT, PayShap and so on).</summary>
     PayNow = 1,
     /// <summary>Cash, EFT into the lender's account or anything else recorded by hand.</summary>
-    Manual = 2
+    Manual = 2,
+    /// <summary>An ordinary debit order against a signed eMandate (Netcash TwoDay batch).</summary>
+    DebitOrder = 3
 }
 
 public enum CollectionStatus

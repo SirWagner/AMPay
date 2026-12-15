@@ -109,6 +109,7 @@ builder.Services.AddScoped<ClientPortalPublisher>();
 builder.Services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor, ActivityRecorder>();
 builder.Services.AddScoped<NotificationCounter>();
 builder.Services.AddScoped<EMandateChecker>();
+builder.Services.AddScoped<CollectionRunService>();
 builder.Services.AddSingleton<EMandateWatcher>();
 builder.Services.AddHostedService<ClientPortalSyncService>();
 

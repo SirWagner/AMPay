@@ -41,9 +41,33 @@ public class LiveNetcashDebitOrderService : INetcashDebitOrderService
         _log = log;
     }
 
-    public Task<NetcashResult<string>> UploadMasterfileAsync(string key, string nif, CancellationToken ct = default) => _stub.UploadMasterfileAsync(key, nif, ct);
-    public Task<NetcashResult<string>> UploadCollectionBatchAsync(string key, string nif, CancellationToken ct = default) => _stub.UploadCollectionBatchAsync(key, nif, ct);
-    public Task<NetcashResult<string>> GetLoadReportAsync(string key, string token, CancellationToken ct = default) => _stub.GetLoadReportAsync(key, token, ct);
+    public Task<NetcashResult<string>> UploadMasterfileAsync(string key, string nif, CancellationToken ct = default) => UploadAsync(key, nif, ct);
+    public Task<NetcashResult<string>> UploadCollectionBatchAsync(string key, string nif, CancellationToken ct = default) => UploadAsync(key, nif, ct);
+
+    /// <summary>BatchFileUpload: the file goes up as a string; success is a file token, failure a 3-digit code.</summary>
+    private async Task<NetcashResult<string>> UploadAsync(string key, string nif, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return NetcashResult<string>.Fail(NetcashCodes.NoActiveServiceKey, "This business's Netcash debit order key is not loaded.");
+        var (token, error) = await TextAsync("BatchFileUpload",
+            $"<ServiceKey>{SecurityElement.Escape(key)}</ServiceKey><File>{SecurityElement.Escape(nif)}</File>", ct);
+        if (error is not null) return NetcashResult<string>.Fail(NetcashCodes.GeneralServiceError, error);
+        if (token is null || token.Length <= 5)
+            return NetcashResult<string>.Fail(token ?? NetcashCodes.GeneralServiceError,
+                $"Netcash refused the file (code {token}: {NetcashCodes.Describe(token ?? "")}).");
+        _log.LogInformation("Netcash batch uploaded, token received.");
+        return NetcashResult<string>.Ok(token);
+    }
+
+    /// <summary>RequestFileUploadReport: "FILE NOT READY" until Netcash has loaded the file.</summary>
+    public async Task<NetcashResult<string>> GetLoadReportAsync(string key, string token, CancellationToken ct = default)
+    {
+        var (report, error) = await TextAsync("RequestFileUploadReport",
+            $"<ServiceKey>{SecurityElement.Escape(key)}</ServiceKey><FileToken>{SecurityElement.Escape(token)}</FileToken>", ct);
+        if (error is not null) return NetcashResult<string>.Fail(NetcashCodes.GeneralServiceError, error);
+        if (report is null || !report.Contains("###BEGIN", StringComparison.Ordinal))
+            return NetcashResult<string>.Fail("NOTREADY", report?.Trim() is { Length: > 0 and < 40 } r ? $"Netcash: {r}. Try again in a minute." : "Netcash has not loaded the file yet. Try again in a minute.");
+        return NetcashResult<string>.Ok(report);
+    }
     public Task<NetcashResult<DateTime>> RequestActionDateAsync(string key, DateTime desired, CancellationToken ct = default) => _stub.RequestActionDateAsync(key, desired, ct);
 
     public async Task<NetcashResult<AddMandateResponse>> AddMandateAsync(string debitOrderServiceKey, AddMandateRequest r, CancellationToken ct = default)
