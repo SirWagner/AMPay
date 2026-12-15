@@ -195,6 +195,9 @@ public interface ICreditBureauClient
     /// bureau has not answered yet ("file not ready").
     /// </summary>
     Task<NetcashResult<byte[]>> FetchReportAsync(string fileToken, CancellationToken ct = default);
+
+    /// <summary>The bureau score that came with the report, when the bureau gives one (Experian's Compuscore).</summary>
+    int? ScoreFor(string fileToken) => null;
 }
 
 /// <summary>The bureaus Netcash reaches, with their risk-report instruction codes.</summary>
@@ -212,7 +215,23 @@ public record CreditCheckRequest(
     string Surname,
     string FirstName,
     CreditBureau Bureau,
-    int ReasonCode = CreditCheckReasons.CreditApplication);
+    int ReasonCode = CreditCheckReasons.CreditApplication,
+    CreditCheckSubject? Subject = null);
+
+/// <summary>
+/// What a direct bureau enquiry needs beyond the ID number and names (Experian Normal Search):
+/// gender M or F, date of birth, physical address and postal code, and the cell number.
+/// </summary>
+public record CreditCheckSubject(
+    char? Gender,
+    DateTime? DateOfBirth,
+    string? MiddleNames,
+    string? Address1,
+    string? Address2,
+    string? Address3,
+    string? Address4,
+    string? PostalCode,
+    string? Cell);
 
 /// <summary>The bureau reason codes Netcash lists (field 450).</summary>
 public static class CreditCheckReasons

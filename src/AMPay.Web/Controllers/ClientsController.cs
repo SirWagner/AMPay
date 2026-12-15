@@ -1026,6 +1026,7 @@ public partial class ClientsController : Controller
     {
         var client = await LoadClientAsync(id, c => c.CreditEnquiries);
         if (client is null) return NotFound();
+        await _db.Entry(client).Collection(c => c.Addresses).LoadAsync();
 
         // The bureau report is paid for, so it is the final check: only a client the lender's
         // own screening has passed (or an administrator has let through) gets one.
@@ -1050,7 +1051,7 @@ public partial class ClientsController : Controller
             reasonCode = CreditCheckReasons.CreditApplication;
 
         var result = await _bureau.SubmitAsync(new CreditCheckRequest(
-            client.ClientNumber, client.IdNumber, client.Surname, client.FirstName, bureau, reasonCode));
+            client.ClientNumber, client.IdNumber, client.Surname, client.FirstName, bureau, reasonCode, SubjectOf(client)));
 
         var enquiry = new ClientCreditEnquiry
         {
@@ -1096,6 +1097,30 @@ public partial class ClientsController : Controller
         return File(stream, "application/pdf");
     }
 
+    /// <summary>The client's details a direct bureau enquiry (Experian) needs: gender, birth date, physical address, cell.</summary>
+    public static CreditCheckSubject SubjectOf(Client client)
+    {
+        var home = client.Addresses.FirstOrDefault(a => a.AddressType == AddressType.Physical) ?? client.Addresses.FirstOrDefault();
+        var gender = client.Gender?.Trim().ToUpperInvariant() switch
+        {
+            "MALE" or "M" => 'M',
+            "FEMALE" or "F" => 'F',
+            _ => AMPay.Domain.Validation.SaIdNumber.IsValid(client.IdNumber) && client.IdNumber.Length == 13
+                ? (client.IdNumber[6] >= '5' ? 'M' : 'F') : (char?)null
+        };
+        var place = new[] { home?.Suburb, home?.City }.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        return new CreditCheckSubject(
+            gender,
+            client.DateOfBirth,
+            client.MiddleNames,
+            home?.Line1,
+            !string.IsNullOrWhiteSpace(home?.Line2) ? home!.Line2 : place.FirstOrDefault(),
+            !string.IsNullOrWhiteSpace(home?.Line2) ? place.FirstOrDefault() : place.Skip(1).FirstOrDefault(),
+            home?.Province,
+            home?.PostalCode,
+            client.Addresses.Select(a => a.MobileNumber).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)));
+    }
+
     /// <summary>Asks Netcash for the report once; stores it when it is in.</summary>
     private async Task CollectReportAsync(Client client, ClientCreditEnquiry enquiry)
     {
@@ -1109,9 +1134,10 @@ public partial class ClientsController : Controller
         {
             var stored = await _store.SaveAsync(client.TenantId, client.Id, $"credit-report-{enquiry.Bureau}.pdf", new MemoryStream(pdf));
             enquiry.ReportPointer = stored.StoragePath;
+            enquiry.Score ??= _bureau.ScoreFor(enquiry.EnquiryReference!);
             enquiry.ReportReceivedUtc = DateTime.UtcNow;
             enquiry.Status = CreditEnquiryStatus.ReportReceived;
-            enquiry.Outcome = "Report received";
+            enquiry.Outcome = enquiry.Score is { } score ? $"Report received. Compuscore {score}." : "Report received";
         }
         else
         {

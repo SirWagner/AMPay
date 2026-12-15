@@ -110,9 +110,10 @@ public static class DependencyInjection
                 services.AddScoped<INetcashPayNowService, StubNetcashPayNowService>();
 
             if (netcash.Live.Risk)
-                services.AddScoped<ICreditBureauClient, NetcashRiskReportService>();
+                services.AddScoped<NetcashRiskReportService>();
             else
-                services.AddScoped<ICreditBureauClient, StubCreditBureauClient>();
+                services.AddScoped<StubCreditBureauClient>();
+            AddCreditBureau(services, configuration, netcash.Live.Risk);
         }
         else
         {
@@ -127,5 +128,20 @@ public static class DependencyInjection
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// The credit bureau: Netcash risk reports (or the stub), with Experian enquiries going straight to
+    /// Experian once Experian:Live is on and its username and password are loaded.
+    /// </summary>
+    private static void AddCreditBureau(IServiceCollection services, IConfiguration configuration, bool netcashRiskLive)
+    {
+        services.AddMemoryCache();
+        services.Configure<AMPay.Infrastructure.Experian.ExperianOptions>(configuration.GetSection(AMPay.Infrastructure.Experian.ExperianOptions.Section));
+        services.AddSingleton<AMPay.Infrastructure.Experian.ExperianNormalSearchClient>();
+        services.AddScoped<ICreditBureauClient>(sp => new AMPay.Infrastructure.Experian.RoutingCreditBureauClient(
+            netcashRiskLive ? sp.GetRequiredService<NetcashRiskReportService>() : sp.GetRequiredService<StubCreditBureauClient>(),
+            sp.GetRequiredService<IOptions<AMPay.Infrastructure.Experian.ExperianOptions>>().Value.IsConfigured
+                ? sp.GetRequiredService<AMPay.Infrastructure.Experian.ExperianNormalSearchClient>() : null));
     }
 }
