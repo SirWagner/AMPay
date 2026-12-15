@@ -153,7 +153,8 @@ public class MandatesController : Controller
 
             // Each loan gets its own reference: field 101 must be unique in the Netcash
             // masterfile, and a client with two loans needs two mandates.
-            model.AccountReference = AMPay.Domain.Portal.NetcashReference.Clean(loan.LoanNumber);
+            var business = await _db.Tenants.AsNoTracking().Where(t => t.Id == loan.TenantId).Select(t => t.TradingName ?? t.Name).FirstAsync();
+            model.AccountReference = AMPay.Domain.Portal.NetcashReference.Clean(new string(business.Where(char.IsAsciiLetterOrDigit).Take(3).ToArray()) + loan.LoanNumber);
 
             // The first instalment is the largest, because credit life falls with the
             // balance - so it is the ceiling the mandate must allow.
@@ -330,6 +331,43 @@ public class MandatesController : Controller
     private async Task SubmitRealTimeAsync(
         DebiCheckMandate mandate, DebiCheckAuthenticateRequest request, string serviceKey)
     {
+        // Netcash only authenticates an account it already holds on the debit order masterfile
+        // ("Account reference invalid" otherwise), so the entry goes up first and is loaded before TT1.
+        var actionDate = mandate.FirstCollectionDate ?? DateTime.UtcNow.Date.AddDays(2);
+        var masterfile = await MasterfileAsync(mandate, request, serviceKey, actionDate);
+        var upload = await _debitOrders.UploadMasterfileAsync(serviceKey, masterfile);
+        if (!upload.Success || string.IsNullOrEmpty(upload.Data))
+        {
+            mandate.Status = MandateStatus.Failed;
+            mandate.ErrorCode = upload.Code;
+            mandate.ResponseMessage = upload.Message;
+            AddEvent(mandate, "MasterfileFailed", MandateStatus.Draft, MandateStatus.Failed, upload.Message ?? "Masterfile upload failed.");
+            TempData["Error"] = $"The client could not be added to the Netcash masterfile, so the mandate was not sent. {upload.Message}";
+            return;
+        }
+
+        string? refused = null;
+        var loaded = false;
+        for (var i = 0; i < 24 && !loaded; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            var report = await _debitOrders.GetLoadReportAsync(serviceKey, upload.Data);
+            if (!report.Success || report.Data is null) continue;
+            loaded = true;
+            var parsed = AMPay.Infrastructure.Netcash.CollectionFile.ParseLoadReport(report.Data);
+            if (parsed.Result.Equals("UNSUCCESSFUL", StringComparison.OrdinalIgnoreCase) || parsed.Errors.Count > 0)
+                refused = string.Join("; ", parsed.Errors.Select(e => e.Message).DefaultIfEmpty(parsed.Result));
+        }
+        if (refused is not null || !loaded)
+        {
+            mandate.Status = MandateStatus.Failed;
+            mandate.ResponseMessage = refused ?? "Netcash had not loaded the masterfile entry after two minutes. Try again shortly.";
+            AddEvent(mandate, "MasterfileFailed", MandateStatus.Draft, MandateStatus.Failed, mandate.ResponseMessage);
+            TempData["Error"] = "The client was not added to the Netcash masterfile, so the mandate was not sent: " + mandate.ResponseMessage;
+            return;
+        }
+        AddEvent(mandate, "MasterfileUploaded", MandateStatus.Draft, MandateStatus.Draft, $"Added to the Netcash masterfile (file {upload.Data}).");
+
         mandate.SubmittedUtc = DateTime.UtcNow;
         AddEvent(mandate, "Submitted", MandateStatus.Draft, MandateStatus.SubmittedToBank,
             "TT1 real-time authentication submitted.");
@@ -376,26 +414,9 @@ public class MandatesController : Controller
         }
     }
 
-    /// <summary>
-    /// TT2: masterfile first, then the authentication batch. The outcome arrives later on
-    /// the NetConnector postback, so the mandate is left waiting rather than marked good.
-    /// </summary>
-    private async Task SubmitBatchAsync(
-        DebiCheckMandate mandate,
-        DebiCheckAuthenticateRequest request,
-        string serviceKey,
-        Client client)
-    {
-        mandate.Status = MandateStatus.PendingMasterfile;
-
-        var vendorKey = await _secrets.GetSoftwareVendorKeyAsync();
-        var actionDate = mandate.FirstCollectionDate ?? DateTime.UtcNow.Date.AddDays(2);
-
-        // Step one: the masterfile entry. Netcash rejects a DebiCheckAuthentication
-        // instruction for an account it does not already hold.
-        var masterfile = new NifFileBuilder(
-                serviceKey, vendorKey, NifInstruction.Update,
-                $"MF-{mandate.AccountReference}", actionDate)
+    /// <summary>The debit order masterfile entry for the mandate's account (Netcash's "Update" file).</summary>
+    private async Task<string> MasterfileAsync(DebiCheckMandate mandate, DebiCheckAuthenticateRequest request, string serviceKey, DateTime actionDate) =>
+        new NifFileBuilder(serviceKey, await _secrets.GetSoftwareVendorKeyAsync(), NifInstruction.Update, $"MF-{mandate.AccountReference}", actionDate)
             .WithAmountField(NifField.DefaultDebitAmount)
             .AddTransaction(t => t
                 .Set(NifField.AccountReference, request.AccountReference)
@@ -409,6 +430,24 @@ public class MandatesController : Controller
                 .SetAmount(NifField.DefaultDebitAmount, request.CollectionAmount)
                 .SetAmount(NifField.Amount, request.CollectionAmount))
             .Build();
+
+    /// <summary>
+    /// TT2: masterfile first, then the authentication batch. The outcome arrives later on
+    /// the NetConnector postback, so the mandate is left waiting rather than marked good.
+    /// </summary>
+    private async Task SubmitBatchAsync(
+        DebiCheckMandate mandate,
+        DebiCheckAuthenticateRequest request,
+        string serviceKey,
+        Client client)
+    {
+        mandate.Status = MandateStatus.PendingMasterfile;
+
+        var actionDate = mandate.FirstCollectionDate ?? DateTime.UtcNow.Date.AddDays(2);
+
+        // Step one: the masterfile entry. Netcash rejects a DebiCheckAuthentication
+        // instruction for an account it does not already hold.
+        var masterfile = await MasterfileAsync(mandate, request, serviceKey, actionDate);
 
         var masterfileResult = await _debitOrders.UploadMasterfileAsync(serviceKey, masterfile);
 
