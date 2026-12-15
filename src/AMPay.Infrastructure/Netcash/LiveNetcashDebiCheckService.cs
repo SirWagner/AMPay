@@ -66,7 +66,9 @@ public class LiveNetcashDebiCheckService : INetcashDebiCheckService
 
         var body = BuildAuthenticate(key, request);
         var (xml, error) = await PostAsync("DebiCheckAuthenticate", body, _options.RealTimeTimeoutSeconds, ct);
-        if (error is not null) return NetcashResult<DebiCheckAuthenticateResponse>.Fail(NetcashCodes.GeneralServiceError, error);
+        // The request may already be with the bank (Netcash often closes the call while the client decides),
+        // so this is "no answer yet", never a refusal.
+        if (error is not null) return NetcashResult<DebiCheckAuthenticateResponse>.Fail(NetcashCodes.NoAnswer, error);
 
         var result = ParseAuthenticate(xml!);
         _log.LogInformation("Netcash DebiCheck TT1 for {Reference}: {Outcome}.", request.AccountReference,

@@ -1,3 +1,4 @@
+@inject Microsoft.Extensions.Options.IOptions<AMPay.Infrastructure.Netcash.NetcashOptions> NetcashOptions
 @model AMPay.Web.Models.CreateMandateModel
 @{
     ViewData["Title"] = "New DebiCheck mandate";
@@ -16,7 +17,7 @@
     </p>
 </div>
 
-@if (capability is not null)
+@if (capability is not null && !(capability.State == AMPay.Web.Services.CapabilityState.Stubbed && NetcashOptions.Value.Live.DebiCheck))
 {
     <partial name="_NetcashCapability" model="capability" />
 }

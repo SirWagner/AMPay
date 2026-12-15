@@ -63,7 +63,9 @@
                 <tbody>
                 <tr><td class="muted">Contract reference</td><td class="mono">@(Model.ContractReference ?? "-")</td></tr>
                 <tr><td class="muted">Mandate reference</td><td class="mono">@(Model.MandateReference ?? "-")</td></tr>
-                @if (AMPay.Web.Services.MandateGate.IsUnsignedEMandate(Model))
+                @if (AMPay.Web.Services.MandateGate.IsUnsignedEMandate(Model) ||
+                     (Model.MandateType != MandateType.NetcashEMandate && Model.ContractReference is not null &&
+                      Model.Status is not (MandateStatus.Authenticated or MandateStatus.Cancelled)))
                 {
                     <tr>
                         <td class="muted">Not up to date?</td>

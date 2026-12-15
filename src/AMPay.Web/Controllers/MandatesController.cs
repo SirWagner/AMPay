@@ -379,6 +379,15 @@ public class MandatesController : Controller
         mandate.ErrorCode = result.Code;
         mandate.ResponseMessage = result.Message;
 
+        if (result.Code == NetcashCodes.NoAnswer)
+        {
+            mandate.Status = MandateStatus.AwaitingDebtorAuthentication;
+            AddEvent(mandate, "NoAnswerYet", MandateStatus.SubmittedToBank, MandateStatus.AwaitingDebtorAuthentication,
+                "Sent to the bank; Netcash closed the call before the client answered. AM-Pay keeps checking.");
+            TempData["Info"] = "Sent to the client's bank. They approve it in their banking app; AM-Pay checks with Netcash and updates this page. Use Check with Netcash to look now.";
+            return;
+        }
+
         if (!result.Success || result.Data is null)
         {
             mandate.Status = MandateStatus.Failed;

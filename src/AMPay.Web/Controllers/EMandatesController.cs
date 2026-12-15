@@ -157,6 +157,16 @@ public class EMandatesController : Controller
         await _tenant.LoadAsync();
         _tenant.EnsureCanAccess(mandate.TenantId);
 
+        if (mandate.MandateType != MandateType.NetcashEMandate)
+        {
+            var changed = await checker.CheckDebiCheckAsync(mandate.TenantId, mandate.Id);
+            watcher.Watch(mandate.TenantId);
+            TempData[changed > 0 ? "Success" : "Info"] = changed > 0
+                ? "Updated from Netcash."
+                : "Netcash shows no change yet: the client has not approved or declined it in their banking app.";
+            return RedirectToAction("Details", "Mandates", new { id });
+        }
+
         var outcome = await checker.CheckAsync(mandate.TenantId);
         if (outcome.StillWaiting > 0) watcher.Watch(mandate.TenantId);
         if (outcome.Error is not null) TempData["Info"] = outcome.Error;
