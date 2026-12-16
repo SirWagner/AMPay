@@ -384,6 +384,9 @@ public class LoansController : Controller
         };
 
         ViewBag.MandateGate = await AMPay.Web.Services.MandateGate.ForAsync(_db, loan);
+        ViewBag.DebiCheckProblem = await AMPay.Web.Services.MandateGate.DebiCheckProblemAsync(_db, loan);
+        ViewBag.PendingDebiCheck = loan.Mandate is { MandateType: MandateType.NetcashEMandate } em
+            ? await AMPay.Web.Services.MandateGate.PendingDebiCheckAsync(_db, loan.TenantId, em.AccountReference) : null;
         ViewBag.Contracts = new LoanContractsPanel
         {
             LoanId = loan.Id,

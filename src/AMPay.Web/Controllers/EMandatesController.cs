@@ -142,7 +142,8 @@ public class EMandatesController : Controller
         watcher.Watch(loan.TenantId);
 
         var shown = await publisher.ShowInAppAsync(client.Id);
-        TempData["Success"] = "eMandate created at Netcash. The client signs it in their app with a PIN Netcash sends to their cell. " + shown;
+        TempData["Success"] = "eMandate created at Netcash. The client signs it with a PIN Netcash " +
+            (email is not null ? "emails to " + email : "sends by SMS to their cell") + ". " + shown;
         return back;
     }
 

@@ -53,6 +53,50 @@ public record MandateGate(Guid LoanId, string LoanNumber, bool QuoteAccepted, bo
     public static bool IsUnsignedEMandate(DebiCheckMandate? m) =>
         m is { MandateType: MandateType.NetcashEMandate, Status: MandateStatus.AwaitingDebtorAuthentication };
 
+    /// <summary>
+    /// Why DebiCheck cannot be requested for this loan now, or null when it can. The client signs
+    /// the eMandate first: that puts the account on Netcash's debit order masterfile, which DebiCheck
+    /// needs, and it keeps collecting until the bank approves the DebiCheck.
+    /// </summary>
+    public static async Task<string?> DebiCheckProblemAsync(AppDbContext db, Loan loan, CancellationToken ct = default)
+    {
+        if (loan.Status is not (LoanStatus.Approved or LoanStatus.Disbursed))
+            return "DebiCheck can only be requested for an approved loan.";
+        var gate = await ForAsync(db, loan, ct);
+        if (!gate.Ready) return gate.Problem;
+
+        var current = loan.MandateId is null ? null : await db.Mandates.AsNoTracking().FirstOrDefaultAsync(m => m.Id == loan.MandateId, ct);
+        if (current is { MandateType: not MandateType.NetcashEMandate, Status: MandateStatus.Authenticated })
+            return "This loan is already collected by an approved DebiCheck mandate.";
+        if (current is not { MandateType: MandateType.NetcashEMandate, Status: MandateStatus.Authenticated })
+            return "The client must sign the eMandate first. Send it from the loan; DebiCheck can be requested once it is signed.";
+
+        if (await PendingDebiCheckAsync(db, loan.TenantId, current.AccountReference, ct) is not null)
+            return "A DebiCheck request for this loan is already with the client's bank.";
+        return null;
+    }
+
+    /// <summary>A DebiCheck request still waiting at the bank for this eMandate's account reference.</summary>
+    public static Task<DebiCheckMandate?> PendingDebiCheckAsync(AppDbContext db, Guid tenantId, string accountReference, CancellationToken ct = default) =>
+        db.Mandates.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.MandateType != MandateType.NetcashEMandate && m.AccountReference == accountReference &&
+                        (m.Status == MandateStatus.Draft || m.Status == MandateStatus.SubmittedToBank || m.Status == MandateStatus.AwaitingDebtorAuthentication || m.Status == MandateStatus.PendingMasterfile))
+            .OrderByDescending(m => m.CreatedUtc).FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// Once the bank approves a DebiCheck, the loan collects by it instead of the eMandate it was
+    /// requested on (same account reference). Returns the loan, or null when none was waiting for it.
+    /// </summary>
+    public static async Task<Loan?> LinkDebiCheckAsync(AppDbContext db, DebiCheckMandate debiCheck, CancellationToken ct = default)
+    {
+        if (debiCheck.MandateType == MandateType.NetcashEMandate || debiCheck.Status != MandateStatus.Authenticated) return null;
+        var loan = await db.Loans.Include(l => l.Mandate).FirstOrDefaultAsync(l =>
+            l.TenantId == debiCheck.TenantId && l.Mandate != null && l.Mandate.MandateType == MandateType.NetcashEMandate &&
+            l.Mandate.AccountReference == debiCheck.AccountReference, ct);
+        if (loan is not null) loan.MandateId = debiCheck.Id;
+        return loan;
+    }
+
     /// <summary>Why a mandate cannot be raised for this loan now, or null when it can.</summary>
     public static async Task<string?> ProblemForAsync(AppDbContext db, Loan loan, CancellationToken ct = default, bool resendEMandate = false)
     {

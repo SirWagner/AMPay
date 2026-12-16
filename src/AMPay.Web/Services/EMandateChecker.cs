@@ -55,7 +55,11 @@ public class EMandateChecker
                 Detail = $"Netcash status {status.Data}. {status.Message}".Trim()
             });
             m.Status = to;
-            if (to == MandateStatus.Authenticated) m.AuthenticatedUtc ??= DateTime.UtcNow;
+            if (to == MandateStatus.Authenticated)
+            {
+                m.AuthenticatedUtc ??= DateTime.UtcNow;
+                await MandateGate.LinkDebiCheckAsync(_db, m, ct);
+            }
             if (to == MandateStatus.Cancelled) m.CancelledUtc ??= DateTime.UtcNow;
             m.ResponseMessage = status.Message;
             updated++;

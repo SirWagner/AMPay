@@ -151,10 +151,12 @@ public class MandatesController : Controller
             model.LoanId = loan.Id;
             model.LoanNumber = loan.LoanNumber;
 
-            // Each loan gets its own reference: field 101 must be unique in the Netcash
-            // masterfile, and a client with two loans needs two mandates.
-            var business = await _db.Tenants.AsNoTracking().Where(t => t.Id == loan.TenantId).Select(t => t.TradingName ?? t.Name).FirstAsync();
-            model.AccountReference = AMPay.Domain.Portal.NetcashReference.Clean(new string(business.Where(char.IsAsciiLetterOrDigit).Take(3).ToArray()) + loan.LoanNumber);
+            // The signed eMandate's reference and account: Netcash already holds them on the
+            // debit order masterfile, which DebiCheck needs.
+            var eMandate = await _db.Mandates.AsNoTracking().FirstAsync(m => m.Id == loan.MandateId);
+            model.AccountReference = eMandate.AccountReference;
+            if (eMandate.BankAccountId is { } bankAccountId && client.BankAccounts.Any(a => a.Id == bankAccountId))
+                model.BankAccountId = bankAccountId;
 
             // The first instalment is the largest, because credit life falls with the
             // balance - so it is the ceiling the mandate must allow.
@@ -183,7 +185,7 @@ public class MandatesController : Controller
 
         _tenant.EnsureCanAccess(loan.TenantId);
 
-        if (await AMPay.Web.Services.MandateGate.ProblemForAsync(_db, loan) is { } blocked)
+        if (await AMPay.Web.Services.MandateGate.DebiCheckProblemAsync(_db, loan) is { } blocked)
             return (null, blocked);
 
         return (loan, null);
@@ -290,10 +292,8 @@ public class MandatesController : Controller
 
         _db.Mandates.Add(mandate);
 
-        // Linked before the Netcash call rather than after it, so a mandate that fails at
-        // the bank is still visibly attached to the loan it was meant to collect.
-        if (loan is not null) loan.MandateId = mandate.Id;
-
+        // The loan keeps collecting by its signed eMandate; it moves to this DebiCheck only once
+        // the bank approves it (MandateGate.LinkDebiCheckAsync), matched on the account reference.
         await _db.SaveChangesAsync();
 
         var request = new DebiCheckAuthenticateRequest
@@ -333,6 +333,21 @@ public class MandatesController : Controller
     {
         // Netcash only authenticates an account it already holds on the debit order masterfile
         // ("Account reference invalid" otherwise), so the entry goes up first and is loaded before TT1.
+        var onMasterfile = await _db.Mandates.AnyAsync(e => e.TenantId == mandate.TenantId && e.MandateType == MandateType.NetcashEMandate &&
+                                                           e.Status == MandateStatus.Authenticated && e.AccountReference == mandate.AccountReference);
+        if (!onMasterfile && !await AddToMasterfileAsync(mandate, request, serviceKey)) return;
+        if (onMasterfile)
+            AddEvent(mandate, "OnMasterfile", MandateStatus.Draft, MandateStatus.Draft, "Already on the Netcash masterfile from the signed eMandate.");
+
+        mandate.SubmittedUtc = DateTime.UtcNow;
+        AddEvent(mandate, "Submitted", MandateStatus.Draft, MandateStatus.SubmittedToBank,
+            "TT1 real-time authentication submitted.");
+        await SendRealTimeAsync(mandate, request, serviceKey);
+    }
+
+    /// <summary>Puts the account on Netcash's debit order masterfile and waits for it to load. False when it did not.</summary>
+    private async Task<bool> AddToMasterfileAsync(DebiCheckMandate mandate, DebiCheckAuthenticateRequest request, string serviceKey)
+    {
         var actionDate = mandate.FirstCollectionDate ?? DateTime.UtcNow.Date.AddDays(2);
         var masterfile = await MasterfileAsync(mandate, request, serviceKey, actionDate);
         var upload = await _debitOrders.UploadMasterfileAsync(serviceKey, masterfile);
@@ -343,7 +358,7 @@ public class MandatesController : Controller
             mandate.ResponseMessage = upload.Message;
             AddEvent(mandate, "MasterfileFailed", MandateStatus.Draft, MandateStatus.Failed, upload.Message ?? "Masterfile upload failed.");
             TempData["Error"] = $"The client could not be added to the Netcash masterfile, so the mandate was not sent. {upload.Message}";
-            return;
+            return false;
         }
 
         string? refused = null;
@@ -364,13 +379,14 @@ public class MandatesController : Controller
             mandate.ResponseMessage = refused ?? "Netcash had not loaded the masterfile entry after two minutes. Try again shortly.";
             AddEvent(mandate, "MasterfileFailed", MandateStatus.Draft, MandateStatus.Failed, mandate.ResponseMessage);
             TempData["Error"] = "The client was not added to the Netcash masterfile, so the mandate was not sent: " + mandate.ResponseMessage;
-            return;
+            return false;
         }
         AddEvent(mandate, "MasterfileUploaded", MandateStatus.Draft, MandateStatus.Draft, $"Added to the Netcash masterfile (file {upload.Data}).");
+        return true;
+    }
 
-        mandate.SubmittedUtc = DateTime.UtcNow;
-        AddEvent(mandate, "Submitted", MandateStatus.Draft, MandateStatus.SubmittedToBank,
-            "TT1 real-time authentication submitted.");
+    private async Task SendRealTimeAsync(DebiCheckMandate mandate, DebiCheckAuthenticateRequest request, string serviceKey)
+    {
 
         var result = await _debiCheck.AuthenticateRealTimeAsync(serviceKey, request);
         // Not answered in the call: keep asking Netcash for a while, in case the postback never comes.
@@ -410,8 +426,11 @@ public class MandatesController : Controller
             mandate.AuthenticatedUtc = DateTime.UtcNow;
             AddEvent(mandate, "Authenticated", MandateStatus.SubmittedToBank, MandateStatus.Authenticated,
                 $"Accepted by the bank. Contract reference {data.ContractReference}.");
+            var moved = await AMPay.Web.Services.MandateGate.LinkDebiCheckAsync(_db, mandate);
 
-            TempData["Success"] = "The debtor bank authenticated this mandate. Collections can begin.";
+            TempData["Success"] = moved is null
+                ? "The client's bank approved the DebiCheck mandate."
+                : $"The client's bank approved the DebiCheck mandate. {moved.LoanNumber} is now collected by DebiCheck instead of the eMandate.";
         }
         else
         {

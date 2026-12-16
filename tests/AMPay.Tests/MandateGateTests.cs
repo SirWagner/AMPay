@@ -82,6 +82,40 @@ public class MandateGateTests
         Assert.Contains("code 200", r.Message);
     }
 
+    [Fact]
+    public async Task DebiCheck_WaitsForTheSignedEMandate_ThenTakesOverTheLoan()
+    {
+        await using var db = Db();
+        var tenant = Guid.NewGuid();
+        var eMandate = new DebiCheckMandate { TenantId = tenant, AccountReference = "ALBLN000020", MandateType = MandateType.NetcashEMandate, Status = MandateStatus.AwaitingDebtorAuthentication };
+        var loan = new Loan { TenantId = tenant, LoanNumber = "LN-000020", Status = LoanStatus.Approved, MandateId = eMandate.Id };
+        db.Mandates.Add(eMandate);
+        db.Loans.Add(loan);
+        db.CreditQuotes.Add(new CreditQuote { LoanId = loan.Id, Status = QuoteStatus.Accepted });
+        db.LoanContracts.Add(new LoanContract { LoanId = loan.Id, Status = ContractStatus.Signed });
+        await db.SaveChangesAsync();
+
+        Assert.Contains("eMandate first", await MandateGate.DebiCheckProblemAsync(db, loan));
+
+        eMandate.Status = MandateStatus.Authenticated;
+        await db.SaveChangesAsync();
+        Assert.Null(await MandateGate.DebiCheckProblemAsync(db, loan));
+
+        var debiCheck = new DebiCheckMandate { TenantId = tenant, AccountReference = "ALBLN000020", MandateType = MandateType.DebiCheckTt1RealTime, Status = MandateStatus.SubmittedToBank };
+        db.Mandates.Add(debiCheck);
+        await db.SaveChangesAsync();
+        Assert.Contains("already with the client's bank", await MandateGate.DebiCheckProblemAsync(db, loan));
+        Assert.Null(await MandateGate.LinkDebiCheckAsync(db, debiCheck));   // not approved yet: the eMandate keeps collecting
+
+        debiCheck.Status = MandateStatus.Authenticated;
+        var moved = await MandateGate.LinkDebiCheckAsync(db, debiCheck);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(loan.Id, moved!.Id);
+        Assert.Equal(debiCheck.Id, (await db.Loans.FindAsync(loan.Id))!.MandateId);
+        Assert.Contains("already collected by an approved DebiCheck", await MandateGate.DebiCheckProblemAsync(db, (await db.Loans.FindAsync(loan.Id))!));
+    }
+
     private static AppDbContext Db() =>
         new(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase($"gate-{Guid.NewGuid()}").Options);
 }
