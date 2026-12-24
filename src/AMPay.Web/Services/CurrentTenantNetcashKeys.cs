@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace AMPay.Web.Services;
 
 /// <summary>
-/// Hands live Netcash clients the signed-in business's key: its active slot's secret first, then
+/// Hands live Netcash clients the key of the business whose record is open (or else the signed-in
+/// business): its active slot's secret first, then
 /// the key stored under its Netcash account number. Null when either is missing or deactivated.
 /// </summary>
 public class CurrentTenantNetcashKeys : INetcashKeyProvider
@@ -25,7 +26,7 @@ public class CurrentTenantNetcashKeys : INetcashKeyProvider
     public async Task<string?> KeyAsync(NetcashServiceId serviceId, CancellationToken ct = default)
     {
         await _tenant.LoadAsync();
-        if (_tenant.TenantId is not { } tenantId) return null;
+        if (((_tenant as CurrentTenant)?.AccessedTenantId ?? _tenant.TenantId) is not { } tenantId) return null;
 
         var tenant = await _db.Tenants.AsNoTracking()
             .Where(t => t.Id == tenantId)
@@ -44,7 +45,7 @@ public class CurrentTenantNetcashKeys : INetcashKeyProvider
     public async Task<string?> AccountNumberAsync(CancellationToken ct = default)
     {
         await _tenant.LoadAsync();
-        if (_tenant.TenantId is not { } tenantId) return null;
+        if (((_tenant as CurrentTenant)?.AccessedTenantId ?? _tenant.TenantId) is not { } tenantId) return null;
 
         return await _db.Tenants.AsNoTracking()
             .Where(t => t.Id == tenantId)

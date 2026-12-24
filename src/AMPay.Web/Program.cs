@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using AMPay.Infrastructure;
 using AMPay.Infrastructure.Data;
 using AMPay.Infrastructure.Identity;
@@ -18,6 +19,14 @@ System.Globalization.CultureInfo.DefaultThreadCurrentCulture = appCulture;
 System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = appCulture;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Sign-in cookies survive deploys and restarts: one fixed application name (not the install
+// path, which can change per deploy) and, on Azure, keys kept in the persistent HOME share.
+{
+    var dataProtection = builder.Services.AddDataProtection().SetApplicationName("AMPay.Web");
+    if (Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME") is not null && Environment.GetEnvironmentVariable("HOME") is { Length: > 0 } home)
+        dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(home, "data-protection-keys", "AMPay.Web")));
+}
 
 // Development only: a git-ignored appsettings.Local.json for test credentials such as a
 // Netcash test account's keys. Never read outside Development, never committed.
