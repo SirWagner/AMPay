@@ -160,7 +160,7 @@ public class QuoteService
             {
                 await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Sms, snapshot.Borrower.Mobile,
-                    $"{lender}: your loan quote {quote.Reference} is ready. Read it and accept or decline it here: {link} " +
+                    $"{lender}: your loan quote {quote.Reference} is ready. Read it, accept it and sign your agreement here: {link} " +
                     $"It is valid until {until}.",
                     TenantId: quote.TenantId, Context: context,
                     AuditBody: $"{lender}: your loan quote {quote.Reference} is ready: [link]"), ct);
@@ -179,11 +179,12 @@ public class QuoteService
                     $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
                     $"Your loan quote {quote.Reference} from {lender} is ready. It shows exactly what the loan will cost " +
                     "you: the amount, every fee, the interest and each instalment.\n\n" +
-                    $"Read it and accept or decline it here:\n{link}\n\n" +
-                    $"The quote is binding on {lender} until {until}. Accepting it does not sign anything yet: " +
-                    "your credit agreement follows for you to sign.\n\n" +
+                    $"Open this link to read it, accept it and sign your credit agreement online - " +
+                    $"no password or PIN is needed:\n{link}\n\n" +
+                    $"The quote is binding on {lender} until {until}. Keep this email private: the link is yours alone. " +
+                    "To sign you will type your full name and ID number.\n\n" +
                     $"If you did not apply for credit with {lender}, do not accept, and contact us on {tenant.ContactNumber}.\n\n{lender}",
-                    Subject: $"Your loan quote {quote.Reference}",
+                    Subject: $"Your loan quote and agreement to sign - {quote.Reference}",
                     TenantId: quote.TenantId, Context: context,
                     AuditBody: $"Quote {quote.Reference} link sent (link withheld from the audit copy)."), ct);
                 sentTo.Add("email");
@@ -289,38 +290,11 @@ public class QuoteService
         var lender = await LenderAsync(quote, ct);
         EnsureAllConsents(ticked, lender);
 
-        if (quote.OtpHash is null || quote.OtpExpiresUtc is null)
-            throw new ContractException("Ask for a PIN first.");
-
-        if (quote.OtpExpiresUtc < DateTime.UtcNow)
-            throw new ContractException("The PIN has expired. Ask for a new one.");
-
-        var pinOk = !string.IsNullOrWhiteSpace(pin) &&
-                    CryptographicOperations.FixedTimeEquals(
-                        Encoding.ASCII.GetBytes(PinHash(quote.Id, pin.Trim())),
-                        Encoding.ASCII.GetBytes(quote.OtpHash));
-
-        if (!pinOk)
-        {
-            quote.OtpFailedAttempts++;
-            if (quote.OtpFailedAttempts >= MaxPinAttempts)
-            {
-                // Burn the PIN: a new one must be requested, which costs a guesser a minute.
-                quote.OtpHash = null;
-                quote.OtpExpiresUtc = null;
-            }
-
-            await _db.SaveChangesAsync(ct);
-            _log.LogWarning("Wrong PIN {Attempt} on quote {Reference}.", quote.OtpFailedAttempts, quote.Reference);
-
-            throw new ContractException(quote.OtpFailedAttempts >= MaxPinAttempts
-                ? "The PIN is wrong. Too many attempts - ask for a new PIN."
-                : "The PIN is wrong.");
-        }
-
+        // No PIN: the private link, sent only to the client's own email or cell, is the authentication.
+        // The ticks, time, IP address and browser are the record of acceptance.
         var snapshot = ReadSnapshot(quote);
         quote.Status = QuoteStatus.Accepted;
-        quote.AcceptanceMethod = QuoteAcceptanceMethod.OnlineOtp;
+        quote.AcceptanceMethod = QuoteAcceptanceMethod.EmailLink;
         quote.AcceptedUtc = DateTime.UtcNow;
         quote.ConsentsJson = JsonSerializer.Serialize(Consents(lender));
         quote.AcceptedMobile = snapshot.Borrower.Mobile;

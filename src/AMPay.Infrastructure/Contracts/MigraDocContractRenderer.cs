@@ -354,6 +354,7 @@ public class MigraDocContractRenderer : IContractRenderer
         var how = sig.Method switch
         {
             SignatureMethod.OnlineOtp => "Signed online with a one-time PIN sent to the borrower's cell number",
+            SignatureMethod.EmailLink => "Signed online on the borrower's private link, with their typed name and ID number",
             SignatureMethod.UploadedSignedCopy => "Signed on paper; the signed copy is held on file",
             _ => "Signed"
         };
@@ -362,7 +363,7 @@ public class MigraDocContractRenderer : IContractRenderer
         Line(tbl, "Method", how, bold: true);
         Line(tbl, "Signed by", sig.SignedName);
         if (!string.IsNullOrWhiteSpace(sig.SignedIdNumber)) Line(tbl, "ID number given", sig.SignedIdNumber);
-        if (!string.IsNullOrWhiteSpace(sig.MaskedMobile)) Line(tbl, "PIN sent to", sig.MaskedMobile);
+        if (!string.IsNullOrWhiteSpace(sig.MaskedMobile) && sig.Method == SignatureMethod.OnlineOtp) Line(tbl, "PIN sent to", sig.MaskedMobile);
         Line(tbl, "Date and time", SastTime(sig.SignedUtc));
         if (!string.IsNullOrWhiteSpace(sig.IpAddress)) Line(tbl, "From IP address", sig.IpAddress);
         if (!string.IsNullOrWhiteSpace(sig.RecordedBy)) Line(tbl, "Recorded by", sig.RecordedBy);

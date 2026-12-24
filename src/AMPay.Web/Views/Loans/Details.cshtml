@@ -202,8 +202,7 @@ else if (Model.Status == LoanStatus.Approved)
                 Approved by @Who(Model.DecidedByUserId) on @Model.DecidedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm").
             </p>
             <ol class="steps">
-                <li>Send the quote and wait for the client to accept it.@(gate.QuoteAccepted ? " Accepted." : "")</li>
-                <li>Issue the agreement, send it to the client and wait for it to show as signed.@(gate.AgreementSigned ? " Signed." : "")</li>
+                <li>Send the quote and agreement: one link by email. The client accepts the quote, then signs the agreement on the same page.@(gate.QuoteAccepted ? " Quote accepted." : "")@(gate.AgreementSigned ? " Agreement signed." : "")</li>
                 <li>
                     Send the eMandate; the client signs it with a PIN.
                     @if (signedEMandate || byDebiCheck) { <text>Signed.</text> }

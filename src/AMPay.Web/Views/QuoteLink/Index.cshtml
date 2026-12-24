@@ -66,7 +66,11 @@
 
         @if (q.Status == QuoteStatus.Accepted)
         {
-            <p class="mb-0">You accepted this quote on @SastTime(q.AcceptedUtc!.Value). @Model.Lender will send your credit agreement to sign.</p>
+            <p>You accepted this quote on @SastTime(q.AcceptedUtc!.Value).</p>
+            <form action="@basePath/agreement" method="post" class="mb-0">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn btn-primary btn-lg">Read and sign your credit agreement</button>
+            </form>
         }
         else if (q.Status == QuoteStatus.Declined)
         {
@@ -78,28 +82,9 @@
         }
         else
         {
-            @if (!Model.CanAcceptOnline)
+            @if (Model.CanAcceptOnline)
             {
-                <p>
-                    This quote cannot be accepted online because there is no cell number on it.
-                    Contact @Model.Lender@contact to accept it in the branch.
-                </p>
-            }
-            else
-            {
-                <ol class="steps">
-                    <li>Ask for a one-time PIN. It is sent by SMS to @Model.MaskedMobile.</li>
-                    <li>Tick the three boxes, enter the PIN and accept.</li>
-                </ol>
-
-                <form action="@basePath/pin" method="post" style="margin:.75rem 0 1rem;">
-                    @Html.AntiForgeryToken()
-                    <button type="submit" class="btn @(Model.PinSent ? "btn-outline" : "btn-primary")">
-                        @(Model.PinSent ? "Send a new PIN" : "Send me a PIN")
-                    </button>
-                </form>
-
-                @if (Model.PinSent)
+                <p>Tick the three boxes and accept. You then go straight on to read and sign your credit agreement.</p>
                 {
                     <form action="@basePath/accept" method="post" class="quote-accept">
                         @Html.AntiForgeryToken()
@@ -110,12 +95,7 @@
                                 <span>@Model.Consents[i]</span>
                             </label>
                         }
-                        <div class="field" style="max-width:14rem;margin-top:.75rem;">
-                            <label for="pin">PIN</label>
-                            <input id="pin" name="pin" class="pin-input" inputmode="numeric" autocomplete="one-time-code"
-                                   maxlength="6" pattern="\d{6}" required />
-                        </div>
-                        <button type="submit" class="btn btn-primary btn-lg">Accept quote</button>
+                        <button type="submit" class="btn btn-primary btn-lg" style="margin-top:.75rem;">Accept quote and continue to the agreement</button>
                     </form>
                 }
             }

@@ -63,7 +63,8 @@
                     case QuoteStatus.Accepted:
                         <p class="mb-0">
                             Accepted @SastTime(current.AcceptedUtc!.Value)
-                            @(current.AcceptanceMethod == QuoteAcceptanceMethod.OnlineOtp
+                            @(current.AcceptanceMethod == QuoteAcceptanceMethod.EmailLink ? "online on the client's private link"
+                                : current.AcceptanceMethod == QuoteAcceptanceMethod.OnlineOtp
                                 ? "online with a PIN to " + MaskMobile(current.AcceptedMobile)
                                 : "in the branch")
                         </p>
@@ -92,11 +93,14 @@
                     }
                     <form asp-controller="Quotes" asp-action="Send" asp-route-id="@current.Id" method="post">
                         @Html.AntiForgeryToken()
-                        <label class="check"><input type="checkbox" name="app" value="true" checked /> The client's app (My loans on your self-service link)</label>
-                        <label class="check"><input type="checkbox" name="sms" value="true" /> SMS to @(snapshot.Borrower.Mobile ?? "no cell number on file")</label>
-                        <label class="check"><input type="checkbox" name="email" value="true" /> Email to @(snapshot.Borrower.Email ?? "no email on file")</label>
-                        <p class="muted small">The client reads the quote and accepts it with three ticks and a PIN sent to their cell, or declines it.</p>
-                        <button type="submit" class="btn btn-primary">@(current.SentUtc is null ? "Send quote to client" : "Send again (new link)")</button>
+                        @{ var hasEmail = !string.IsNullOrWhiteSpace(snapshot.Borrower.Email); }
+                        <label class="check"><input type="checkbox" name="email" value="true" @(hasEmail ? "checked" : "disabled") /> Email to @(snapshot.Borrower.Email ?? "no email on file")</label>
+                        <label class="check"><input type="checkbox" name="sms" value="true" @(hasEmail ? "" : "checked") /> SMS to @(snapshot.Borrower.Mobile ?? "no cell number on file")</label>
+                        <details class="small"><summary class="muted">More options</summary>
+                            <label class="check"><input type="checkbox" name="app" value="true" /> Also show it in the client's app (they sign in to see it)</label>
+                        </details>
+                        <p class="muted small">One link. The client opens it, accepts the quote with three ticks, then signs the agreement by typing their name and ID number. No sign-in, no PIN.</p>
+                        <button type="submit" class="btn btn-primary">@(current.SentUtc is null ? "Send quote and agreement to client" : "Send again (new link)")</button>
                     </form>
 
                     <details style="margin-top:1rem;">

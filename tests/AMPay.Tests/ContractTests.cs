@@ -163,7 +163,7 @@ public class ContractTests
         await svc.SignOnlineAsync(contract, pin, "Thabo Mokoena", IdNumber, accepted: true, "196.25.1.1", "test-agent");
 
         Assert.Equal(ContractStatus.Signed, contract.Status);
-        Assert.Equal(SignatureMethod.OnlineOtp, contract.SignatureMethod);
+        Assert.Equal(SignatureMethod.EmailLink, contract.SignatureMethod);
         Assert.Equal("Thabo Mokoena", contract.SignedName);
         Assert.Equal("196.25.1.1", contract.SignedIp);
         Assert.Equal(Mobile, contract.SignedMobile);
@@ -171,7 +171,7 @@ public class ContractTests
     }
 
     [Fact]
-    public async Task TheWrongIdNumber_IsRefused_EvenWithTheRightPin()
+    public async Task TheWrongIdNumber_IsRefused()
     {
         var (db, svc, loan) = await ArrangeAsync();
         var contract = await SentContractAsync(svc, loan);
@@ -181,28 +181,29 @@ public class ContractTests
         var ex = await Assert.ThrowsAsync<ContractException>(() =>
             svc.SignOnlineAsync(contract, pin, "Somebody Else", "9001015800087", true, null, null));
 
-        Assert.Equal("The PIN or ID number is wrong.", ex.Message);
+        Assert.Equal("The ID number does not match the one on the agreement.", ex.Message);
         Assert.Equal(1, contract.OtpFailedAttempts);
         Assert.NotEqual(ContractStatus.Signed, contract.Status);
     }
 
     [Fact]
-    public async Task FiveWrongPins_BurnThePin()
+    public async Task FiveWrongIdNumbers_CloseTheLink_UntilANewOneIsSent()
     {
-        var (db, svc, loan) = await ArrangeAsync();
+        var (_, svc, loan) = await ArrangeAsync();
         var contract = await SentContractAsync(svc, loan);
-        await svc.SendPinAsync(contract);
-        var pin = await LatestPinAsync(db);
-        var wrong = pin == "000000" ? "111111" : "000000";
 
         for (var i = 0; i < ContractService.MaxPinAttempts; i++)
             await Assert.ThrowsAsync<ContractException>(() =>
-                svc.SignOnlineAsync(contract, wrong, "Thabo Mokoena", IdNumber, true, null, null));
+                svc.SignOnlineAsync(contract, null, "Thabo Mokoena", "9001015800087", true, null, null));
 
-        // The right PIN no longer works either: a new one must be requested.
+        // The right ID number no longer works on this link.
         await Assert.ThrowsAsync<ContractException>(() =>
-            svc.SignOnlineAsync(contract, pin, "Thabo Mokoena", IdNumber, true, null, null));
-        Assert.Null(contract.OtpHash);
+            svc.SignOnlineAsync(contract, null, "Thabo Mokoena", IdNumber, true, null, null));
+
+        // A new link starts afresh.
+        await svc.SendAsync(contract.Id, false, true, "https://x.test", null);
+        await svc.SignOnlineAsync(contract, null, "Thabo Mokoena", IdNumber, true, null, null);
+        Assert.Equal(ContractStatus.Signed, contract.Status);
     }
 
     [Fact]

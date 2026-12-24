@@ -1,3 +1,4 @@
+using AMPay.Domain.Enums;
 using AMPay.Domain.Contracts;
 using AMPay.Domain.Entities;
 using AMPay.Infrastructure.Contracts;
@@ -23,11 +24,13 @@ public class QuoteLinkController : Controller
 {
     private readonly AppDbContext _db;
     private readonly QuoteService _quotes;
+    private readonly ContractService _contracts;
 
-    public QuoteLinkController(AppDbContext db, QuoteService quotes)
+    public QuoteLinkController(AppDbContext db, QuoteService quotes, ContractService contracts)
     {
         _db = db;
         _quotes = quotes;
+        _contracts = contracts;
     }
 
     public override void OnActionExecuting(ActionExecutingContext context)
@@ -89,14 +92,49 @@ public class QuoteLinkController : Controller
                 HttpContext.Connection.RemoteIpAddress?.ToString(),
                 Request.Headers.UserAgent.ToString());
 
-            TempData["QuoteNotice"] = "Thank you - you have accepted the quote. Your credit agreement will be sent to you to sign.";
         }
         catch (ContractException ex)
         {
             TempData["QuoteError"] = ex.Message;
+            return Back(token);
         }
 
-        return Back(token);
+        // Straight on to the agreement: same visit, no second message.
+        return await ToAgreementAsync(token, quote, "Thank you - you have accepted the quote.");
+    }
+
+    /// <summary>The accepted quote's agreement: issued now if need be, and opened for signing.</summary>
+    [HttpPost("agreement")]
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting(RateLimits.SigningPin)]
+    public async Task<IActionResult> Agreement(string token)
+    {
+        var quote = await _quotes.FindByTokenAsync(token);
+        if (quote is null) return Gone();
+        return await ToAgreementAsync(token, quote, null);
+    }
+
+    private async Task<IActionResult> ToAgreementAsync(string token, CreditQuote quote, string? accepted)
+    {
+        try
+        {
+            if (quote.Status != QuoteStatus.Accepted) throw new ContractException("Accept the quote first.");
+
+            var contractId = await _db.LoanContracts.AsNoTracking()
+                .Where(c => c.LoanId == quote.LoanId && c.Status != ContractStatus.Voided && c.Status != ContractStatus.Signed)
+                .OrderByDescending(c => c.CreatedUtc).Select(c => (Guid?)c.Id).FirstOrDefaultAsync();
+            contractId ??= (await _contracts.IssueAsync(quote.LoanId, null)).Id;
+
+            var path = await _contracts.ContinueFromQuoteAsync(contractId.Value);
+            if (accepted is not null) TempData["SignNotice"] = accepted + " Now read your credit agreement below and sign it.";
+            return Redirect(path + "#sign");
+        }
+        catch (ContractException)
+        {
+            TempData["QuoteNotice"] = (accepted ?? "") + " Your credit agreement is not ready to sign online yet - "
+                                      + "the lender will send it to you.";
+            return Back(token);
+        }
     }
 
     [HttpPost("decline")]
@@ -141,7 +179,7 @@ public class QuoteLinkController : Controller
             Lender = lender,
             LenderContact = tenant.ContactNumber,
             Consents = QuoteService.Consents(lender),
-            CanAcceptOnline = q.IsOpen && !string.IsNullOrWhiteSpace(snapshot.Borrower.Mobile),
+            CanAcceptOnline = q.IsOpen,
             PinSent = q.OtpHash is not null && q.OtpExpiresUtc > DateTime.UtcNow,
             MaskedMobile = ContractFormat.MaskMobile(snapshot.Borrower.Mobile),
             Stubbed = _quotes.MessagesAreStubbed,

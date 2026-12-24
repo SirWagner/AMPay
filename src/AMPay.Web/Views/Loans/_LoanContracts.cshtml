@@ -37,7 +37,7 @@
                     @if (current.Status == ContractStatus.Signed)
                     {
                         <text>&middot; signed @current.SignedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm")
-                            @(current.SignatureMethod == SignatureMethod.OnlineOtp ? "online" : "on paper")</text>
+                            @(current.SignatureMethod is SignatureMethod.OnlineOtp or SignatureMethod.EmailLink ? "online" : "on paper")</text>
                     }
                 </p>
             }

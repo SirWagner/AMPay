@@ -217,6 +217,7 @@ public class ContractService
         var now = DateTime.UtcNow;
         contract.AccessTokenHash = Hash(token);
         contract.AccessExpiresUtc = now + LinkLifetime;
+        contract.OtpFailedAttempts = 0;
 
         var link = $"{publicBaseUrl.TrimEnd('/')}/sign/{token}";
         var sentTo = new List<string>();
@@ -252,7 +253,7 @@ public class ContractService
                     "payment schedule, budget and DebiCheck debit order mandate.\n\n" +
                     $"Read it, download a copy and sign it online here:\n{link}\n\n" +
                     $"The link expires on {ContractFormat.Date(ContractFormat.ToSast(contract.AccessExpiresUtc.Value))}. " +
-                    "You will need your ID number and the cell phone the PIN is sent to.\n\n" +
+                    "No password or PIN is needed: you sign by typing your full name and ID number. Keep this email private.\n\n" +
                     $"If you did not apply for credit with {lender}, do not sign, and contact us on {tenant.ContactNumber}.\n\n{lender}",
                     Subject: $"Your credit agreement {contract.Reference}",
                     TenantId: contract.TenantId, Context: context,
@@ -283,6 +284,30 @@ public class ContractService
     // ---------------------------------------------------------------- the client's side
 
     /// <summary>The pack a signing link opens, or null when the link is wrong, expired or withdrawn.</summary>
+    /// <summary>
+    /// Opens the agreement for the client who has just accepted its quote on their private quote link:
+    /// a fresh signing link, no message sent, so the client goes straight on to sign. Returns the path.
+    /// </summary>
+    public async Task<string> ContinueFromQuoteAsync(Guid contractId, CancellationToken ct = default)
+    {
+        var contract = await _db.LoanContracts.FirstOrDefaultAsync(c => c.Id == contractId, ct)
+                       ?? throw new ContractException("The agreement was not found.");
+        if (!contract.IsOpen) throw new ContractException("This agreement can no longer be signed.");
+        EnsureWordingMaySign(contract);
+
+        var token = NewToken();
+        var now = DateTime.UtcNow;
+        contract.AccessTokenHash = Hash(token);
+        contract.AccessExpiresUtc = now + LinkLifetime;
+        contract.OtpFailedAttempts = 0;
+        contract.SentUtc ??= now;
+        contract.SentChannels ??= "quote link";
+        if (contract.Status == ContractStatus.Issued) contract.Status = ContractStatus.Sent;
+        await _db.SaveChangesAsync(ct);
+
+        return $"/sign/{token}";
+    }
+
     public async Task<LoanContract?> FindByTokenAsync(string? token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token) || token.Length > 100) return null;
@@ -357,47 +382,28 @@ public class ContractService
         if (!accepted) throw new ContractException("Tick the box to confirm you have read and accept the agreement.");
         if (string.IsNullOrWhiteSpace(typedName)) throw new ContractException("Type your full name as your signature.");
 
-        if (contract.OtpHash is null || contract.OtpExpiresUtc is null)
-            throw new ContractException("Ask for a PIN first.");
-
+        // No PIN: the private link is the authentication, and the ID number is the check that the
+        // person holding it is the borrower. Five wrong ID numbers close the link until a new one is sent.
         if (contract.OtpFailedAttempts >= MaxPinAttempts)
-            throw new ContractException("Too many wrong PINs. Ask for a new PIN.");
-
-        if (contract.OtpExpiresUtc < DateTime.UtcNow)
-            throw new ContractException("The PIN has expired. Ask for a new one.");
+            throw new ContractException("Too many wrong ID numbers. Ask the lender to send you a new link.");
 
         var snapshot = ReadSnapshot(contract);
 
-        var pinOk = !string.IsNullOrWhiteSpace(pin) &&
-                    CryptographicOperations.FixedTimeEquals(
-                        Encoding.ASCII.GetBytes(PinHash(contract.Id, pin.Trim())),
-                        Encoding.ASCII.GetBytes(contract.OtpHash));
-
-        var idOk = Digits(idNumber) == Digits(snapshot.Borrower.IdNumber);
-
-        if (!pinOk || !idOk)
+        if (Digits(idNumber) != Digits(snapshot.Borrower.IdNumber))
         {
             contract.OtpFailedAttempts++;
-            if (contract.OtpFailedAttempts >= MaxPinAttempts)
-            {
-                // Burn the PIN: a new one must be requested, which costs the guesser a minute.
-                contract.OtpHash = null;
-                contract.OtpExpiresUtc = null;
-            }
-
             await _db.SaveChangesAsync(ct);
 
-            _log.LogWarning("Failed signing attempt {Attempt} on contract {Reference}.",
+            _log.LogWarning("Wrong ID number {Attempt} on contract {Reference}.",
                 contract.OtpFailedAttempts, contract.Reference);
 
-            // One message for both: which of the two was wrong is useful only to an impostor.
             throw new ContractException(contract.OtpFailedAttempts >= MaxPinAttempts
-                ? "The PIN or ID number is wrong. Too many attempts - ask for a new PIN."
-                : "The PIN or ID number is wrong.");
+                ? "The ID number is wrong. Too many attempts - ask the lender to send you a new link."
+                : "The ID number does not match the one on the agreement.");
         }
 
         contract.Status = ContractStatus.Signed;
-        contract.SignatureMethod = SignatureMethod.OnlineOtp;
+        contract.SignatureMethod = SignatureMethod.EmailLink;
         contract.SignedUtc = DateTime.UtcNow;
         contract.SignedName = Trim(typedName, 200);
         contract.SignedIdNumber = Digits(idNumber);

@@ -56,7 +56,8 @@
                 {
                     <li>
                         <strong>Signed @When(c.SignedUtc)</strong>
-                        @(c.SignatureMethod == SignatureMethod.OnlineOtp
+                        @(c.SignatureMethod == SignatureMethod.EmailLink ? "online on the client's private link (typed name and ID number)"
+                            : c.SignatureMethod == SignatureMethod.OnlineOtp
                             ? "online with a one-time PIN"
                             : $"on paper, recorded by {Model.Who(c.SignedRecordedByUserId)}")
                         @if (c.SignedCopyDocumentId is not null)
@@ -86,10 +87,13 @@
                 }
                 <form asp-action="Send" asp-route-id="@c.Id" method="post">
                     @Html.AntiForgeryToken()
-                    <label class="check"><input type="checkbox" name="app" value="true" checked /> The client's app (My loans on your self-service link)</label>
-                    <label class="check"><input type="checkbox" name="sms" value="true" /> SMS to @(Model.Document.Snapshot.Borrower.Mobile ?? "no cell number on file")</label>
-                    <label class="check"><input type="checkbox" name="email" value="true" /> Email to @(Model.Document.Snapshot.Borrower.Email ?? "no email on file")</label>
-                    <p class="muted small">The client gets a link to read the agreement and mandate, download them, and sign with a PIN sent to their cell.</p>
+                    @{ var hasEmail = !string.IsNullOrWhiteSpace(Model.Document.Snapshot.Borrower.Email); }
+                    <label class="check"><input type="checkbox" name="email" value="true" @(hasEmail ? "checked" : "disabled") /> Email to @(Model.Document.Snapshot.Borrower.Email ?? "no email on file")</label>
+                    <label class="check"><input type="checkbox" name="sms" value="true" @(hasEmail ? "" : "checked") /> SMS to @(Model.Document.Snapshot.Borrower.Mobile ?? "no cell number on file")</label>
+                    <details class="small"><summary class="muted">More options</summary>
+                        <label class="check"><input type="checkbox" name="app" value="true" /> Also show it in the client's app (they sign in to see it)</label>
+                    </details>
+                    <p class="muted small">Usually not needed: the client reaches the agreement from the quote link. Use this to send the agreement on its own. They sign by typing their name and ID number - no PIN.</p>
                     <button type="submit" class="btn btn-primary">@(c.SentUtc is null ? "Send to client" : "Send again (new link)")</button>
                 </form>
 

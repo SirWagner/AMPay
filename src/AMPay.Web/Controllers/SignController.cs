@@ -134,7 +134,7 @@ public class SignController : Controller
             Document = new ContractDocumentView(snapshot.ForPublicView(), c.SnapshotHash, ContractService.PublicSignatureOf(c)),
             Lender = tenant.TradingName ?? tenant.Name,
             LenderContact = tenant.ContactNumber,
-            CanSignOnline = c.IsOpen && !string.IsNullOrWhiteSpace(snapshot.Borrower.Mobile),
+            CanSignOnline = c.IsOpen,
             PinSent = c.OtpHash is not null && c.OtpExpiresUtc > DateTime.UtcNow,
             MaskedMobile = ContractFormat.MaskMobile(snapshot.Borrower.Mobile),
             Stubbed = _contracts.MessagesAreStubbed,

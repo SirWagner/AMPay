@@ -39,37 +39,13 @@
             <p>This agreement is signed. A copy with the signature record is available to download.</p>
             <a href="@basePath/pdf" class="btn btn-primary">Download your signed copy</a>
         }
-        else if (!Model.CanSignOnline)
+        else if (Model.CanSignOnline)
         {
-            <p class="mb-0">
-                This agreement cannot be signed online because there is no cell number on it.
-                Contact @Model.Lender@(Model.LenderContact is null ? "" : " on " + Model.LenderContact) to sign it on paper.
-            </p>
-        }
-        else
-        {
-            <ol class="steps">
-                <li>Ask for a one-time PIN. It is sent by SMS to @Model.MaskedMobile.</li>
-                <li>Enter the PIN, your ID number and your full name, and confirm you accept the agreement.</li>
-            </ol>
-
-            <form action="@basePath/pin" method="post" style="margin-bottom:1rem;">
-                @Html.AntiForgeryToken()
-                <button type="submit" class="btn @(Model.PinSent ? "btn-outline" : "btn-primary")">
-                    @(Model.PinSent ? "Send a new PIN" : "Send me a PIN")
-                </button>
-            </form>
-
-            @if (Model.PinSent)
+            <p>Type your ID number and your full name, tick the box and sign.</p>
             {
                 <form action="@basePath" method="post">
                     @Html.AntiForgeryToken()
                     <div class="form-grid">
-                        <div class="field">
-                            <label for="pin">PIN</label>
-                            <input id="pin" name="pin" class="pin-input" inputmode="numeric" autocomplete="one-time-code"
-                                   maxlength="6" pattern="\d{6}" required />
-                        </div>
                         <div class="field">
                             <label for="idNumber">Your ID number</label>
                             <input id="idNumber" name="idNumber" inputmode="numeric" maxlength="13" autocomplete="off" required />
@@ -83,7 +59,7 @@
                         <input type="checkbox" name="accepted" value="true" required />
                         <span>
                             I have read and understood this agreement, its costs, the payment schedule, the budget and the DebiCheck
-                            debit order mandate, and I accept them. I understand that signing with the PIN is my electronic signature.
+                            debit order mandate, and I accept them. I understand that typing my name and clicking Sign is my electronic signature.
                         </span>
                     </label>
                     <button type="submit" class="btn btn-primary btn-lg">Sign agreement @Model.Reference</button>

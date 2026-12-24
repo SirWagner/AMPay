@@ -85,7 +85,7 @@ public class QuoteTests
         await quotes.AcceptOnlineAsync(quote, await LastPinAsync(db), AllConsents, "10.0.0.1", "test");
 
         Assert.Equal(QuoteStatus.Accepted, quote.Status);
-        Assert.Equal(QuoteAcceptanceMethod.OnlineOtp, quote.AcceptanceMethod);
+        Assert.Equal(QuoteAcceptanceMethod.EmailLink, quote.AcceptanceMethod);
         Assert.Equal("0821234567", quote.AcceptedMobile);
         Assert.Contains("true and complete", quote.ConsentsJson);
         Assert.Null(quote.OtpHash);
@@ -105,33 +105,18 @@ public class QuoteTests
     }
 
     [Fact]
-    public async Task ThreeWrongPins_BurnThePin()
+    public async Task AcceptOnline_NeedsNoPin_TheLinkIsTheAuthentication()
     {
-        var (db, _, quotes, loan) = await ArrangeAsync();
+        var (_, _, quotes, loan) = await ArrangeAsync();
         var quote = await SentQuoteAsync(quotes, loan);
-        await quotes.SendPinAsync(quote);
-        var right = await LastPinAsync(db);
-        var wrong = right == "000000" ? "111111" : "000000";
 
-        for (var i = 0; i < QuoteService.MaxPinAttempts; i++)
-            await Assert.ThrowsAsync<ContractException>(() => quotes.AcceptOnlineAsync(quote, wrong, AllConsents, null, null));
+        await quotes.AcceptOnlineAsync(quote, null, AllConsents, "10.0.0.1", "test");
 
-        Assert.Null(quote.OtpHash);
-        await Assert.ThrowsAsync<ContractException>(() => quotes.AcceptOnlineAsync(quote, right, AllConsents, null, null));
+        Assert.Equal(QuoteStatus.Accepted, quote.Status);
+        Assert.Equal(QuoteAcceptanceMethod.EmailLink, quote.AcceptanceMethod);
+        Assert.Equal("10.0.0.1", quote.AcceptedIp);
     }
 
-    [Fact]
-    public async Task AnExpiredPin_IsRefused()
-    {
-        var (db, _, quotes, loan) = await ArrangeAsync();
-        var quote = await SentQuoteAsync(quotes, loan);
-        await quotes.SendPinAsync(quote);
-        quote.OtpExpiresUtc = DateTime.UtcNow.AddSeconds(-1);
-
-        var ex = await Assert.ThrowsAsync<ContractException>(() =>
-            quotes.AcceptOnlineAsync(quote, LastPinAsync(db).Result, AllConsents, null, null));
-        Assert.Contains("expired", ex.Message);
-    }
 
     [Fact]
     public async Task Pins_AreLimitedToThreeAnHour()

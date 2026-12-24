@@ -162,11 +162,12 @@
         {
             <div class="alert alert-success small">
                 <strong>
-                    @(sig.Method == SignatureMethod.OnlineOtp
+                    @(sig.Method == SignatureMethod.EmailLink ? "Signed online on the borrower's private link (typed name and ID number)"
+                        : sig.Method == SignatureMethod.OnlineOtp
                         ? "Signed online with a one-time PIN"
                         : "Signed on paper - the signed copy is on file")
                 </strong>
-                <div>by @sig.SignedName on @SastTime(sig.SignedUtc)@(string.IsNullOrEmpty(sig.MaskedMobile) ? "" : ", PIN sent to " + sig.MaskedMobile)@(string.IsNullOrEmpty(sig.IpAddress) ? "" : ", from " + sig.IpAddress).</div>
+                <div>by @sig.SignedName on @SastTime(sig.SignedUtc)@(string.IsNullOrEmpty(sig.MaskedMobile) || sig.Method != SignatureMethod.OnlineOtp ? "" : ", PIN sent to " + sig.MaskedMobile)@(string.IsNullOrEmpty(sig.IpAddress) ? "" : ", from " + sig.IpAddress).</div>
             </div>
         }
         else
