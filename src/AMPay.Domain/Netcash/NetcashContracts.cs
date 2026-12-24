@@ -155,6 +155,8 @@ public class AvsRequest
     public string? IdNumber { get; set; }
     public string? Initials { get; set; }
     public string? Surname { get; set; }
+    /// <summary>The account holder's name as the bank holds it (EnquiryName: name and surname, at least 3 characters).</summary>
+    public string? AccountHolderName { get; set; }
     public string? CompanyRegistrationNumber { get; set; }
 }
 
@@ -179,6 +181,8 @@ public class AvsResponse
 
     /// <summary>Notes Netcash returned with the answer.</summary>
     public List<string> Messages { get; set; } = new();
+    /// <summary>Netcash's ErrorCode: 000 done, 100 key refused, 200 general error, 203 input invalid (see Messages).</summary>
+    public string? ErrorCode { get; set; }
 }
 
 /// <summary>Result of ValidateServiceKey on the NIWS_Partner endpoint.</summary>

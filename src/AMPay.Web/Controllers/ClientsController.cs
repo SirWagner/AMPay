@@ -760,7 +760,8 @@ public partial class ClientsController : Controller
                 AccountType = account.AccountType,
                 IdNumber = client.IsSaIdNumber ? client.IdNumber : null,
                 Initials = client.FirstName.Length > 0 ? client.FirstName[..1] : null,
-                Surname = client.Surname
+                Surname = client.Surname,
+                AccountHolderName = string.IsNullOrWhiteSpace(account.AccountHolderName) ? $"{client.FirstName} {client.Surname}" : account.AccountHolderName
             });
 
         if (result.Success && result.Data is not null)
