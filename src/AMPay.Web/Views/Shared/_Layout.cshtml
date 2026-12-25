@@ -32,17 +32,11 @@
     <link rel="stylesheet" href="~/css/ampay.css" asp-append-version="true" />
 </head>
 <body>
-@if (NetcashOptions.Value.UseStubs)
+@* Shown only while nothing is live: once Netcash services are switched on there is no banner. *@
+@if (NetcashOptions.Value.UseStubs && !NetcashOptions.Value.Live.Any)
 {
     <div class="stub-banner">
-        @if (NetcashOptions.Value.Live.Any)
-        {
-            <text>Netcash live: <strong>@string.Join(", ", NetcashOptions.Value.Live.Names())</strong>. Everything else is still a stub.</text>
-        }
-        else
-        {
-            <text>Test mode: Netcash is simulated &mdash; no real bank checks, debit orders or payments are made.</text>
-        }
+        Test mode: Netcash is simulated &mdash; no real bank checks, debit orders or payments are made.
     </div>
 }
 

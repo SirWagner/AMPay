@@ -13,12 +13,6 @@
     <a href="@basePath/pdf" class="btn btn-outline">Download PDF</a>
 </div>
 
-@if (Model.Stubbed)
-{
-    <div class="stub-banner small" style="margin-bottom:1rem;">
-        Test system: no SMS is really sent. Staff can read the PIN under Messages sent in AM-Pay.
-    </div>
-}
 
 <partial name="_ContractDocument" model="Model.Document" />
 
