@@ -9,7 +9,8 @@ namespace AMPay.Web.Models;
 public record ContractDocumentView(
     ContractSnapshot Snapshot,
     string Hash,
-    ContractSignatureRecord? Signature);
+    ContractSignatureRecord? Signature,
+    string? LogoDataUri = null);
 
 /// <summary>The staff page for one pack.</summary>
 public class ContractPageModel

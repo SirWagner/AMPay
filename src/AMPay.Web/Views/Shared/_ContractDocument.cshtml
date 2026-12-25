@@ -35,6 +35,10 @@
 
     <header class="contract-head">
         <div>
+            @if (Model.LogoDataUri is not null)
+            {
+                <img src="@Model.LogoDataUri" alt="@(p.TradingName ?? p.RegisteredName) logo" style="max-height:56px;max-width:220px;display:block;margin-bottom:.4rem;" />
+            }
             <div class="contract-lender">@(p.TradingName ?? p.RegisteredName)</div>
             <h2>Pre-agreement statement, quote and short-term credit agreement</h2>
         </div>

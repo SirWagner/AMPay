@@ -131,7 +131,7 @@ public class SignController : Controller
             Token = token,
             Reference = c.Reference,
             Status = c.Status,
-            Document = new ContractDocumentView(snapshot.ForPublicView(), c.SnapshotHash, ContractService.PublicSignatureOf(c)),
+            Document = new ContractDocumentView(snapshot.ForPublicView(), c.SnapshotHash, ContractService.PublicSignatureOf(c), _contracts.LogoDataUri(c.TenantId)),
             Lender = tenant.TradingName ?? tenant.Name,
             LenderContact = tenant.ContactNumber,
             CanSignOnline = c.IsOpen,

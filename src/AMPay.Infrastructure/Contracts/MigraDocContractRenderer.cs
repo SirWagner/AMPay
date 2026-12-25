@@ -37,7 +37,7 @@ public class MigraDocContractRenderer : IContractRenderer
         }
     }
 
-    public byte[] RenderPdf(ContractSnapshot s, string snapshotHash, ContractSignatureRecord? signature = null)
+    public byte[] RenderPdf(ContractSnapshot s, string snapshotHash, ContractSignatureRecord? signature = null, byte[]? logo = null)
     {
         ArgumentNullException.ThrowIfNull(s);
 
@@ -58,6 +58,7 @@ public class MigraDocContractRenderer : IContractRenderer
 
         Footer(sec, s, snapshotHash);
 
+        Logo(sec, logo);
         Heading(sec, s);
         Parties(sec, s);
         Terms(sec, s, nameof(ContractTemplateKind.BorrowerDeclarations));
@@ -132,6 +133,21 @@ public class MigraDocContractRenderer : IContractRenderer
         p.AddPageField();
         p.AddText(" of ");
         p.AddNumPagesField();
+    }
+
+    /// <summary>The lender's logo above the heading. WebP is skipped: the PDF engine reads PNG and JPEG only.</summary>
+    private static void Logo(Section sec, byte[]? logo)
+    {
+        if (logo is null || logo.Length < 4) return;
+        var png = logo[0] == 0x89 && logo[1] == 0x50 && logo[2] == 0x4E && logo[3] == 0x47;
+        var jpeg = logo[0] == 0xFF && logo[1] == 0xD8;
+        if (!png && !jpeg) return;
+
+        var p = sec.AddParagraph();
+        p.Format.SpaceAfter = Unit.FromMillimeter(3);
+        var img = p.AddImage("base64:" + Convert.ToBase64String(logo));
+        img.LockAspectRatio = true;
+        img.Height = Unit.FromCentimeter(1.6);
     }
 
     private static void Heading(Section sec, ContractSnapshot s)

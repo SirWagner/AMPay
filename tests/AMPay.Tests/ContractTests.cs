@@ -272,6 +272,25 @@ public class ContractTests
     // ----------------------------------------------------------------- rendering
 
     [Fact]
+    public async Task ThePdf_CarriesTheLendersLogo()
+    {
+        var (db, svc, loan) = await ArrangeAsync();
+        var contract = await SentContractAsync(svc, loan);
+        var without = svc.RenderPublicPdf(contract);
+
+        // A real 1x1 PNG.
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        db.TenantLogos.Add(new TenantLogo { TenantId = contract.TenantId, ContentType = "image/png", Data = png });
+        await db.SaveChangesAsync();
+
+        var with = svc.RenderPublicPdf(contract);
+        Assert.Equal("%PDF", Encoding.ASCII.GetString(with, 0, 4));
+        Assert.Matches(@"/Subtypes*/Image", Encoding.ASCII.GetString(with));
+        Assert.DoesNotMatch(@"/Subtypes*/Image", Encoding.ASCII.GetString(without));
+        Assert.StartsWith("data:image/png;base64,", svc.LogoDataUri(contract.TenantId));
+    }
+
+    [Fact]
     public async Task ThePdf_RendersForADraftAndForASignedPack()
     {
         var (db, svc, loan) = await ArrangeAsync();

@@ -136,7 +136,7 @@ public class ContractsController : Controller
         return View(new ContractPageModel
         {
             Contract = contract,
-            Document = DocumentFor(contract, names),
+            Document = DocumentFor(contract, names) with { LogoDataUri = _contracts.LogoDataUri(contract.TenantId) },
             LoanNumber = loanNumber,
             CanDecide = canDecide,
             CanCapture = canDecide || User.IsInRole(AppRoles.Capturer),

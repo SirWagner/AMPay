@@ -587,11 +587,23 @@ public class ContractService
                 c.SignatureMethod == SignatureMethod.UploadedSignedCopy ? recordedByName : null);
 
     public byte[] RenderPdf(LoanContract contract, string? recordedByName = null) =>
-        _renderer.RenderPdf(ReadSnapshot(contract), contract.SnapshotHash, SignatureOf(contract, recordedByName));
+        _renderer.RenderPdf(ReadSnapshot(contract), contract.SnapshotHash, SignatureOf(contract, recordedByName), LogoOf(contract.TenantId)?.Data);
 
     /// <summary>The copy a signing link downloads: ID number masked, as on the page.</summary>
     public byte[] RenderPublicPdf(LoanContract contract) =>
-        _renderer.RenderPdf(ReadSnapshot(contract).ForPublicView(), contract.SnapshotHash, PublicSignatureOf(contract));
+        _renderer.RenderPdf(ReadSnapshot(contract).ForPublicView(), contract.SnapshotHash, PublicSignatureOf(contract), LogoOf(contract.TenantId)?.Data);
+
+    /// <summary>The lender's logo, if one was uploaded under Branding.</summary>
+    public (byte[] Data, string ContentType)? LogoOf(Guid tenantId)
+    {
+        var logo = _db.TenantLogos.AsNoTracking().Where(l => l.TenantId == tenantId)
+            .Select(l => new { l.Data, l.ContentType }).FirstOrDefault();
+        return logo is null || logo.Data.Length == 0 ? null : (logo.Data, logo.ContentType);
+    }
+
+    /// <summary>The logo as a data: URI, so public pages show it without signing in.</summary>
+    public string? LogoDataUri(Guid tenantId) =>
+        LogoOf(tenantId) is { } l ? $"data:{l.ContentType};base64,{Convert.ToBase64String(l.Data)}" : null;
 
     public static ContractSignatureRecord? PublicSignatureOf(LoanContract c) =>
         SignatureOf(c, null) is { } s ? s with { SignedIdNumber = ContractFormat.MaskId(s.SignedIdNumber) } : null;
