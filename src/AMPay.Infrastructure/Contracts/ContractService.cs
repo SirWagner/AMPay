@@ -230,13 +230,14 @@ public class ContractService
                 skipped.Add("SMS: no cell number on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultSMS = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Sms, snapshot.Borrower.Mobile,
                     $"{lender}: your credit agreement {contract.Reference} is ready to read and sign: {link} " +
                     $"The link expires on {ContractFormat.Date(ContractFormat.ToSast(contract.AccessExpiresUtc.Value))}.",
                     TenantId: contract.TenantId, Context: context,
                     AuditBody: $"{lender}: your credit agreement {contract.Reference} is ready to read and sign: [link]"), ct);
-                sentTo.Add("SMS");
+                if (resultSMS.Status == MessageStatus.Failed) skipped.Add($"SMS could not be delivered ({resultSMS.Error})");
+                else sentTo.Add("SMS");
             }
         }
 
@@ -246,7 +247,7 @@ public class ContractService
                 skipped.Add("Email: no email address on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultEmail = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Email, snapshot.Borrower.Email,
                     $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
                     $"Your credit agreement {contract.Reference} with {lender} is ready. It includes your quote, " +
@@ -258,7 +259,8 @@ public class ContractService
                     Subject: $"Your credit agreement {contract.Reference}",
                     TenantId: contract.TenantId, Context: context,
                     AuditBody: $"Contract {contract.Reference} signing link sent (link withheld from the audit copy)."), ct);
-                sentTo.Add("email");
+                if (resultEmail.Status == MessageStatus.Failed) skipped.Add($"Email could not be delivered ({resultEmail.Error})");
+                else sentTo.Add("email");
             }
         }
 
@@ -267,7 +269,7 @@ public class ContractService
         if (byApp) sentTo.Add("client app");
 
         if (sentTo.Count == 0)
-            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Capture the contact details and issue the contract again.");
+            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Check the contact details and try again.");
 
         contract.Status = contract.Status == ContractStatus.Viewed ? ContractStatus.Viewed : ContractStatus.Sent;
         contract.SentUtc = now;
@@ -416,6 +418,50 @@ public class ContractService
         await _db.SaveChangesAsync(ct);
 
         _log.LogInformation("Contract {Reference} signed online.", contract.Reference);
+
+        // The client's own copy, signature record included, straight to their inbox.
+        try { await EmailCopyAsync(contract.Id, ct); }
+        catch (ContractException ex) { _log.LogWarning("Signed copy of {Reference} not emailed: {Reason}", contract.Reference, ex.Message); }
+    }
+
+    /// <summary>
+    /// Emails the client the agreement as a PDF: the signed copy with its signature record once
+    /// signed, otherwise the agreement to read. Returns the address it went to.
+    /// </summary>
+    public async Task<string> EmailCopyAsync(Guid contractId, CancellationToken ct = default)
+    {
+        var contract = await _db.LoanContracts.FirstOrDefaultAsync(c => c.Id == contractId, ct)
+                       ?? throw new ContractException("The agreement was not found.");
+        if (contract.Status == ContractStatus.Voided) throw new ContractException("This agreement was voided.");
+
+        var snapshot = ReadSnapshot(contract);
+        if (string.IsNullOrWhiteSpace(snapshot.Borrower.Email))
+            throw new ContractException("There is no email address on the agreement.");
+
+        var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == contract.TenantId, ct);
+        var lender = tenant.TradingName ?? tenant.Name;
+        var signed = contract.Status == ContractStatus.Signed;
+        var pdf = RenderPublicPdf(contract);
+        var file = new string(contract.Reference.Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '-').ToArray()) + (signed ? "-signed" : "") + ".pdf";
+
+        var result = await _messages.SendAsync(new OutgoingMessage(
+            MessageChannel.Email, snapshot.Borrower.Email,
+            $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
+            (signed
+                ? $"Attached is your signed credit agreement {contract.Reference} with {lender}, including the signature record. Keep it for your records.\n\n"
+                : $"Attached is your credit agreement {contract.Reference} with {lender} to read. It is not signed yet.\n\n") +
+            $"If you have questions, contact us on {tenant.ContactNumber}.\n\n{lender}",
+            Subject: signed ? $"Your signed credit agreement {contract.Reference}" : $"Your credit agreement {contract.Reference}",
+            TenantId: contract.TenantId, Context: $"Contract {contract.Reference} copy",
+            Attachments: new[] { new MessageAttachment(file, "application/pdf", pdf) }), ct);
+
+        if (result.Status == MessageStatus.Failed)
+            throw new ContractException($"The email could not be delivered ({result.Error}).");
+        if (result.Status == MessageStatus.Stubbed)
+            throw new ContractException("No email provider is connected, so the agreement was recorded but not delivered.");
+
+        _log.LogInformation("Contract {Reference} PDF emailed to the client.", contract.Reference);
+        return snapshot.Borrower.Email;
     }
 
     // ---------------------------------------------------------------- staff side

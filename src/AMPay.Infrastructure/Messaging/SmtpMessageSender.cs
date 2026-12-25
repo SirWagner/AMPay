@@ -86,6 +86,8 @@ public class SmtpMessageSender : IMessageSender
                     IsBodyHtml = false
                 };
                 mail.To.Add(message.To);
+                foreach (var file in message.Attachments ?? Array.Empty<MessageAttachment>())
+                    mail.Attachments.Add(new Attachment(new MemoryStream(file.Content), file.FileName, file.ContentType));
                 await client.SendMailAsync(mail, ct);
 
                 row.Status = MessageStatus.Sent;

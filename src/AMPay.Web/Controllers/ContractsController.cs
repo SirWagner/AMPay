@@ -204,6 +204,28 @@ public class ContractsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Policy = AppPolicies.CanCapture)]
+    public async Task<IActionResult> EmailCopy(Guid id)
+    {
+        var tenantId = await _db.LoanContracts.AsNoTracking().Where(c => c.Id == id).Select(c => (Guid?)c.TenantId).FirstOrDefaultAsync();
+        if (tenantId is null) return NotFound();
+        await _tenant.LoadAsync();
+        _tenant.EnsureCanAccess(tenantId.Value);
+
+        try
+        {
+            var to = await _contracts.EmailCopyAsync(id);
+            TempData["Success"] = $"The agreement PDF was emailed to {to}.";
+        }
+        catch (ContractException ex)
+        {
+            TempData["Error"] = ex.Message;
+        }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.CanCapture)]
     [RequestSizeLimit(20 * 1024 * 1024)]
     public async Task<IActionResult> UploadSigned(Guid id, IFormFile? file, bool confirmed)
     {

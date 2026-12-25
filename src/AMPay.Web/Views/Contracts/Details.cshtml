@@ -74,6 +74,15 @@
         </div>
     </div>
 
+    @if (c.Status != ContractStatus.Voided && Model.CanCapture)
+    {
+        <form asp-action="EmailCopy" asp-route-id="@c.Id" method="post" class="card" style="padding:1rem 1.25rem;">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-outline">Email the agreement PDF to the client</button>
+            <span class="muted small">@(c.Status == ContractStatus.Signed ? "The signed copy, with its signature record." : "To read; it is not signed yet.") It goes to @(Model.Document.Snapshot.Borrower.Email ?? "no email on file").</span>
+        </form>
+    }
+
     @if (c.IsOpen && Model.CanCapture)
     {
         <div class="card">

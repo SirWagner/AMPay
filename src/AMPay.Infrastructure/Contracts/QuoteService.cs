@@ -158,13 +158,14 @@ public class QuoteService
                 skipped.Add("SMS: no cell number on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultSMS = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Sms, snapshot.Borrower.Mobile,
                     $"{lender}: your loan quote {quote.Reference} is ready. Read it, accept it and sign your agreement here: {link} " +
                     $"It is valid until {until}.",
                     TenantId: quote.TenantId, Context: context,
                     AuditBody: $"{lender}: your loan quote {quote.Reference} is ready: [link]"), ct);
-                sentTo.Add("SMS");
+                if (resultSMS.Status == MessageStatus.Failed) skipped.Add($"SMS could not be delivered ({resultSMS.Error})");
+                else sentTo.Add("SMS");
             }
         }
 
@@ -174,7 +175,7 @@ public class QuoteService
                 skipped.Add("Email: no email address on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultEmail = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Email, snapshot.Borrower.Email,
                     $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
                     $"Your loan quote {quote.Reference} from {lender} is ready. It shows exactly what the loan will cost " +
@@ -187,7 +188,8 @@ public class QuoteService
                     Subject: $"Your loan quote and agreement to sign - {quote.Reference}",
                     TenantId: quote.TenantId, Context: context,
                     AuditBody: $"Quote {quote.Reference} link sent (link withheld from the audit copy)."), ct);
-                sentTo.Add("email");
+                if (resultEmail.Status == MessageStatus.Failed) skipped.Add($"Email could not be delivered ({resultEmail.Error})");
+                else sentTo.Add("email");
             }
         }
 
@@ -196,7 +198,7 @@ public class QuoteService
         if (byApp) sentTo.Add("client app");
 
         if (sentTo.Count == 0)
-            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Capture the contact details and issue the quote again.");
+            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Check the contact details and try again.");
 
         quote.Status = quote.Status == QuoteStatus.Viewed ? QuoteStatus.Viewed : QuoteStatus.Sent;
         quote.SentUtc = now;
