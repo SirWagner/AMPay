@@ -11,7 +11,7 @@
                         || (current == "Edit" && step == OnboardingStep.General);
 
         var built = step <= OnboardingStep.OtherDetails || step is OnboardingStep.CreditCheck or OnboardingStep.Photo
-            or OnboardingStep.Summary or OnboardingStep.Notes or OnboardingStep.GoodToGo;
+            or OnboardingStep.Summary or OnboardingStep.Notes or OnboardingStep.GoodToGo or OnboardingStep.References;
         var cls = (isCurrent ? "active " : "") + (done ? "done" : "");
 
         @if (step == OnboardingStep.Documents)

@@ -994,7 +994,7 @@ public partial class ClientsController : Controller
         await _db.SaveChangesAsync();
 
         TempData["Success"] = "Other details saved.";
-        return RedirectToAction(nameof(GoodToGo), new { id = client.Id });
+        return RedirectToAction(nameof(References), new { id = client.Id });
     }
 
     // ------------------------------------------------------------- credit check
@@ -1507,6 +1507,7 @@ public partial class ClientsController : Controller
         if (await _db.ClientBudgets.AnyAsync(b => b.ClientId == clientId && b.Amount > 0 && b.Kind != BudgetLineKind.PayslipDeduction))
             done.Add(OnboardingStep.Budgets);
         if (await _db.ClientNotes.AnyAsync(n => n.ClientId == clientId)) done.Add(OnboardingStep.Notes);
+        if (await _db.ClientReferences.AnyAsync(r => r.ClientId == clientId)) done.Add(OnboardingStep.References);
         if ((await _screening.LatestAsync(clientId))?.AllowsCreditCheck == true) done.Add(OnboardingStep.GoodToGo);
 
         // Documents count as done only once the required ones are actually accepted -

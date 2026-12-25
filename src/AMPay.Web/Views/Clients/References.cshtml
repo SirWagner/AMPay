@@ -1,0 +1,112 @@
+@model AMPay.Web.Controllers.ClientReferencesModel
+@{
+    var wizard = (AMPay.Web.Models.WizardContext)ViewBag.Wizard;
+    string Phone(string? d) => d is { Length: 10 } ? $"{d[..3]} {d[3..6]} {d[6..]}" : d ?? "";
+}
+
+<div class="page-head">
+    <h1>@wizard.ClientName</h1>
+    <p class="lede">
+        @OnboardingSteps.Caption(OnboardingStep.References) &mdash; references. People who know the client and can help
+        reach them: family, a friend, a colleague.
+    </p>
+</div>
+
+<div class="wizard">
+    <partial name="_WizardNav" model="wizard" />
+
+    <div>
+        <div class="card">
+            <div class="card-head"><h3>References on file</h3><span class="muted small">@Model.References.Count captured</span></div>
+            @if (Model.References.Count == 0)
+            {
+                <div class="empty">No references yet. Add at least one below.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>Name</th><th>Relationship</th><th>Contact</th><th>Address</th><th style="width:6rem;"></th></tr></thead>
+                        <tbody>
+                            @foreach (var r in Model.References)
+                            {
+                                <tr>
+                                    <td><strong>@r.FullName</strong>@if (!string.IsNullOrEmpty(r.Comments)) { <div class="muted small">@r.Comments</div> }</td>
+                                    <td>@(r.Relationship ?? "-")</td>
+                                    <td>
+                                        @if (r.MobileNumber is not null) { <div>Cell <a href="tel:@r.MobileNumber">@Phone(r.MobileNumber)</a></div> }
+                                        @if (r.Telephone is not null) { <div>Tel <a href="tel:@r.Telephone">@Phone(r.Telephone)</a></div> }
+                                        @if (r.EmailAddress is not null) { <div class="small">@r.EmailAddress</div> }
+                                    </td>
+                                    <td class="small">@string.Join(", ", new[] { r.AddressLine1, r.Suburb, r.City }.Where(x => !string.IsNullOrWhiteSpace(x)))</td>
+                                    <td>
+                                        <form asp-action="RemoveReference" asp-route-id="@Model.ClientId" asp-route-referenceId="@r.Id" method="post"
+                                              onsubmit="return confirm('Remove @r.FullName as a reference?');">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        <form asp-action="AddReference" asp-route-id="@Model.ClientId" method="post" class="card">
+            <div class="card-head"><h2>Add a reference</h2></div>
+            <div class="card-body">
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="FullName">Full name</label>
+                        <input id="FullName" name="FullName" maxlength="200" required />
+                    </div>
+                    <div class="field">
+                        <label for="Relationship">Relationship to the client</label>
+                        <select id="Relationship" name="Relationship">
+                            <option value="">Choose</option>
+                            @foreach (var rel in AMPay.Web.Controllers.ClientsController.ReferenceRelationships)
+                            {
+                                <option value="@rel">@rel</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="MobileNumber">Cell number</label>
+                        <input id="MobileNumber" name="MobileNumber" inputmode="tel" maxlength="16" placeholder="082 123 4567" />
+                    </div>
+                    <div class="field">
+                        <label for="Telephone">Other telephone</label>
+                        <input id="Telephone" name="Telephone" inputmode="tel" maxlength="16" placeholder="Optional" />
+                    </div>
+                    <div class="field">
+                        <label for="EmailAddress">Email</label>
+                        <input id="EmailAddress" name="EmailAddress" type="email" maxlength="200" placeholder="Optional" />
+                    </div>
+                    <div class="field">
+                        <label for="AddressLine1">Street address</label>
+                        <input id="AddressLine1" name="AddressLine1" maxlength="200" placeholder="Optional" />
+                    </div>
+                    <div class="field">
+                        <label for="Suburb">Suburb</label>
+                        <input id="Suburb" name="Suburb" maxlength="100" />
+                    </div>
+                    <div class="field">
+                        <label for="City">City or town</label>
+                        <input id="City" name="City" maxlength="100" />
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="Comments">Notes</label>
+                    <textarea id="Comments" name="Comments" rows="2" maxlength="1000" placeholder="For example: best reached after 17:00."></textarea>
+                </div>
+                <p class="muted small mb-0">A cell or telephone number is needed. The reference must not be the client.</p>
+            </div>
+            <div class="card-foot">
+                <button type="submit" class="btn btn-primary">Add reference</button>
+                <a asp-action="Notes" asp-route-id="@Model.ClientId" class="btn btn-outline">Next: notes &rarr;</a>
+            </div>
+        </form>
+    </div>
+</div>
