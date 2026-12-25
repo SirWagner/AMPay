@@ -10,11 +10,28 @@
 }
 
 <div class="page-head">
-    <h1 style="font-size:1.35rem;">Your loan quote</h1>
-    <p class="lede">
-        Hello @s.Borrower.FullName. This is exactly what your loan with @Model.Lender will cost.
-        Accept it to receive your credit agreement, or decline it.
-    </p>
+    @if (Model.AgreementReference is not null && q.IsOpen && Model.CanAcceptOnline)
+    {
+        <h1 style="font-size:1.35rem;">Your loan quote and credit agreement - sign online</h1>
+        <p class="lede">
+            Hello @s.Borrower.FullName. Below is exactly what your loan with @Model.Lender will cost, and your credit
+            agreement @Model.AgreementReference. You can <strong>sign online on this page</strong>: no printing, no password, no PIN.
+        </p>
+        <ol class="small" style="margin:.25rem 0 0 1.1rem;">
+            <li>Read the quote below and your <a href="@basePath/agreement.pdf">credit agreement (PDF)</a>.</li>
+            <li>Tick the boxes, type your ID number and your full name.</li>
+            <li>Click <strong>Accept the quote and sign the agreement</strong>. A signed copy is emailed to you.</li>
+        </ol>
+        <p style="margin-top:.75rem;"><a href="#sign" class="btn btn-primary">Go to sign online &darr;</a></p>
+    }
+    else
+    {
+        <h1 style="font-size:1.35rem;">Your loan quote</h1>
+        <p class="lede">
+            Hello @s.Borrower.FullName. This is exactly what your loan with @Model.Lender will cost.
+            Accept it to receive your credit agreement, or decline it.
+        </p>
+    }
 </div>
 
 
@@ -91,7 +108,7 @@
                     <a href="@basePath/agreement.pdf"><strong>@Model.AgreementReference (PDF)</strong></a>.
                     Then tick the boxes, type your ID number and name, and accept and sign in one step.
                 </p>
-                <form action="@basePath/accept" method="post" class="quote-accept">
+                <form action="@basePath/accept" method="post" class="quote-accept" id="sign">
                     @Html.AntiForgeryToken()
                     @for (var i = 0; i < Model.Consents.Count; i++)
                     {
