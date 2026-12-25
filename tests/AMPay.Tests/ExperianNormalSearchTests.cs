@@ -113,3 +113,18 @@ public class ExperianNormalSearchTests
             Task.FromResult(NetcashResult<byte[]>.Ok(Array.Empty<byte>()));
     }
 }
+
+public class ExperianLiveShapeTests
+{
+    [Fact]
+    public void TheLiveService_PrefixesItsFieldsWithP_AndTheScoreIsInEnqCcCompuScore()
+    {
+        var json = "{\"COMPUSCORE\":\"1\",\"EnqCC_CompuSCORE\":[{\"RISK_TYPE\":\"MINIMUM RISK\",\"SCORE\":\"673\",\"SCORE_TYPE\":\"SU\"},{\"SCORE\":\"0\",\"SCORE_TYPE\":\"FPFS\"}]}";
+        Assert.Equal(673, AMPay.Infrastructure.Experian.ExperianNormalSearchClient.FindScore(json));
+
+        var reply = AMPay.Infrastructure.Experian.ExperianNormalSearchClient.ParseReply(
+            "{\"pTransactionCompleted\":false,\"pErrorCode\":\"103\",\"pErrorString\":\"bad login\"}");
+        Assert.Null(reply.Report);
+        Assert.Equal("103", reply.ErrorCode);
+    }
+}

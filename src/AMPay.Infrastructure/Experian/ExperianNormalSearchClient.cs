@@ -201,10 +201,11 @@ public class ExperianNormalSearchClient : ICreditBureauClient
         var fields = Flatten(root).GroupBy(f => f.Key).ToDictionary(g => g.Key, g => g.First().Value);
         string? Get(params string[] names) => names.Select(n => fields.GetValueOrDefault(n)).FirstOrDefault(v => v is not null);
 
-        var completed = Get("transactioncompleted") is { } c && c.Equals("true", StringComparison.OrdinalIgnoreCase);
-        var code = Get("errorcode");
-        var error = Get("errorstring");
-        var data = Get("retdata");
+        var completed = Get("transactioncompleted", "ptransactioncompleted") is { } c && c.Equals("true", StringComparison.OrdinalIgnoreCase);
+        var code = Get("errorcode", "perrorcode");
+        var error = Get("errorstring", "perrorstring");
+        // The live service prefixes its fields with p (pTransactionCompleted, pRetData), unlike the spec.
+        var data = Get("retdata", "pretdata");
 
         if (!completed || string.IsNullOrWhiteSpace(data))
             return new Reply(null, string.IsNullOrWhiteSpace(code) ? null : code.Trim(), error ?? "Experian did not complete the enquiry.");
@@ -245,6 +246,16 @@ public class ExperianNormalSearchClient : ICreditBureauClient
     /// </summary>
     public static int? FindScore(string text)
     {
+        // Experian's JSON copy: EnqCC_CompuSCORE is a list of scores by type; the first real one (SU,
+        // the Compuscore) is the score. COMPUSCORE elsewhere is only a Y/1 flag that one was run.
+        var block = Regex.Match(text, @"""EnqCC_CompuSCORE""\s*:\s*\[(.*?)\]", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (block.Success)
+        {
+            foreach (Match m in Regex.Matches(block.Groups[1].Value, @"""SCORE""\s*:\s*""?(\d{1,4})""?", RegexOptions.IgnoreCase))
+                if (int.Parse(m.Groups[1].Value) is > 0 and var v) return v;
+            return null;
+        }
+
         foreach (var pattern in new[] { "compuscore", "score" })
         {
             var json = Regex.Match(text, $"\"[A-Za-z_]*{pattern}[A-Za-z_]*\"\\s*:\\s*\"?(\\d{{1,3}})\"?", RegexOptions.IgnoreCase);
