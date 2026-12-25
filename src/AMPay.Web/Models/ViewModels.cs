@@ -127,7 +127,7 @@ public static class OnboardingSteps
     /// </summary>
     public static readonly IReadOnlyList<(OnboardingStep Step, string Label, string Action)> All = new[]
     {
-        (OnboardingStep.General,      "General",       "General"),
+        (OnboardingStep.General,      "General",       "Edit"),
         (OnboardingStep.Employment,   "Employment",    "Employment"),
         (OnboardingStep.Financial,    "Financial",     "Financial"),
         (OnboardingStep.Budgets,      "Budgets",       "Budgets"),

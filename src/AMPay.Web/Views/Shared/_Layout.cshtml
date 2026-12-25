@@ -150,7 +150,12 @@
 
     <div class="main">
         <header class="topbar">
-            <div>
+            <div style="display:flex;align-items:center;gap:.75rem;">
+                @if (!(ViewContext.RouteData.Values["controller"]?.ToString() == "Home" && ViewContext.RouteData.Values["action"]?.ToString() == "Index"))
+                {
+                    <button type="button" class="btn btn-outline btn-sm back-btn" title="Back to the previous page"
+                            onclick="if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back(); else location.href='/';">&larr; Back</button>
+                }
                 <strong style="font-family:var(--font-heading);color:var(--navy-deeper);">
                     @ViewData["Title"]
                 </strong>

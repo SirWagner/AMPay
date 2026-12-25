@@ -89,7 +89,7 @@
 
         <div class="chart-grid">
             <div class="card">
-                <div class="card-head flex-between"><h3>Personal</h3><a asp-action="General" asp-route-id="@Model.Id" class="small">Edit</a></div>
+                <div class="card-head flex-between"><h3>Personal</h3><a asp-action="Edit" asp-route-id="@Model.Id" class="small">Edit</a></div>
                 <div class="card-body">
                     <dl class="detail-list">
                         <dt>Date of birth</dt><dd>@(Model.DateOfBirth?.ToString("d MMM yyyy") ?? "-")</dd>

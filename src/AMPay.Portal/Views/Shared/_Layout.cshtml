@@ -67,6 +67,8 @@
 </div>
 
 <main class="wrap">
+    <button type="button" class="btn btn-outline btn-sm back-btn" style="margin-bottom:.75rem;"
+            onclick="if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back(); else location.href='/';">&larr; Back</button>
     @if (TempData["Success"] is string ok) { <div class="alert alert-success" role="status">@ok</div> }
     @if (TempData["Error"] is string err) { <div class="alert alert-error" role="alert">@err</div> }
     @RenderBody()
