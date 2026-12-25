@@ -88,7 +88,7 @@ public class QuoteLinkController : Controller
 
         // One step: the agreement went with the quote, so accepting the quote signs it too.
         var contract = await OpenAgreementAsync(quote.LoanId);
-        if (contract is not null && fullName is not null)
+        if (contract is not null && fullName is not null && _contracts.MaySign(contract))
         {
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
             var agent = Request.Headers.UserAgent.ToString();
@@ -237,7 +237,8 @@ public class QuoteLinkController : Controller
             Stubbed = _quotes.MessagesAreStubbed,
             Error = error,
             Notice = notice,
-            AgreementReference = agreement?.Reference,
+            // A draft-wording agreement cannot be signed: the client then only accepts the quote.
+            AgreementReference = agreement is not null && (agreement.Status == ContractStatus.Signed || _contracts.MaySign(agreement)) ? agreement.Reference : null,
             AgreementSigned = agreement?.Status == ContractStatus.Signed
         };
     }

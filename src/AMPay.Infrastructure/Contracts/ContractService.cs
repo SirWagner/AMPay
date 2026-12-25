@@ -93,7 +93,8 @@ public class ContractService
         var open = await _db.LoanContracts
             .Where(c => c.LoanId == quote.LoanId && c.Status != ContractStatus.Voided && c.Status != ContractStatus.Signed)
             .OrderByDescending(c => c.Issue).FirstOrDefaultAsync(ct);
-        if (open is not null && ReadSnapshot(open).TermsFingerprint() == quote.TermsHash) return open;
+        // Reused only when it may be signed: one built on draft wording is replaced once the wording is approved.
+        if (open is not null && MaySign(open) && ReadSnapshot(open).TermsFingerprint() == quote.TermsHash) return open;
         return await IssueAsync(quote.LoanId, userId, ct, quote);
     }
 
@@ -602,6 +603,9 @@ public class ContractService
     /// client then, and the whole flow can be tested before the attorney has signed off.
     /// Once a provider is connected, unapproved wording is never sent or signed.
     /// </summary>
+    /// <summary>False while the agreement carries draft wording (and messages really go out).</summary>
+    public bool MaySign(LoanContract contract) => contract.TemplatesApproved || _messages.IsStubbed;
+
     private void EnsureWordingMaySign(LoanContract contract)
     {
         if (contract.TemplatesApproved || _messages.IsStubbed) return;
