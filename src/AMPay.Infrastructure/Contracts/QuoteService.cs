@@ -138,6 +138,13 @@ public class QuoteService
         if (!bySms && !byEmail && !byApp)
             throw new ContractException("Choose the client app, SMS or email.");
 
+        // Quote and agreement travel together: the agreement is issued now and its PDF (which
+        // contains the quote) goes with the email.
+        var contract = await _contracts.IssueWithQuoteAsync(quote, userId, ct);
+        var agreementPdf = new MessageAttachment(
+            new string(contract.Reference.Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '-').ToArray()) + ".pdf",
+            "application/pdf", _contracts.RenderPublicPdf(contract));
+
         var snapshot = ReadSnapshot(quote);
         var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == quote.TenantId, ct);
         var lender = tenant.TradingName ?? tenant.Name;
@@ -180,12 +187,13 @@ public class QuoteService
                     $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
                     $"Your loan quote {quote.Reference} from {lender} is ready. It shows exactly what the loan will cost " +
                     "you: the amount, every fee, the interest and each instalment.\n\n" +
-                    $"Open this link to read it, accept it and sign your credit agreement online - " +
-                    $"no password or PIN is needed:\n{link}\n\n" +
+                    $"Your credit agreement is attached (PDF). Open this link to accept the quote and sign the " +
+                    $"agreement online in one step - no password or PIN is needed:\n{link}\n\n" +
                     $"The quote is binding on {lender} until {until}. Keep this email private: the link is yours alone. " +
                     "To sign you will type your full name and ID number.\n\n" +
                     $"If you did not apply for credit with {lender}, do not accept, and contact us on {tenant.ContactNumber}.\n\n{lender}",
                     Subject: $"Your loan quote and agreement to sign - {quote.Reference}",
+                    Attachments: new[] { agreementPdf },
                     TenantId: quote.TenantId, Context: context,
                     AuditBody: $"Quote {quote.Reference} link sent (link withheld from the audit copy)."), ct);
                 if (resultEmail.Status == MessageStatus.Failed) skipped.Add($"Email could not be delivered ({resultEmail.Error})");

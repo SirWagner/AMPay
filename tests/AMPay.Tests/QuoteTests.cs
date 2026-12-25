@@ -105,6 +105,27 @@ public class QuoteTests
     }
 
     [Fact]
+    public async Task SendingTheQuote_IssuesTheAgreementWithIt_AndBothAreDoneInOneStep()
+    {
+        var (db, contracts, quotes, loan) = await ArrangeAsync();
+        var quote = await SentQuoteAsync(quotes, loan);
+
+        var contract = Assert.Single(db.LoanContracts.Where(c => c.LoanId == loan.Id));
+        Assert.True(contract.IsOpen);
+        Assert.False(ContractService.IdMatches(contract, "9001015800087"));
+        Assert.True(ContractService.IdMatches(contract, "8501015800085"));
+
+        // Sending again reuses the same agreement rather than issuing another.
+        Assert.Equal(contract.Id, (await contracts.IssueWithQuoteAsync(quote, null)).Id);
+
+        await quotes.AcceptOnlineAsync(quote, null, AllConsents, null, null);
+        await contracts.SignOnlineAsync(contract, null, "Thabo Mokoena", "8501015800085", true, null, null);
+
+        Assert.Equal(QuoteStatus.Accepted, quote.Status);
+        Assert.Equal(ContractStatus.Signed, contract.Status);
+    }
+
+    [Fact]
     public async Task AcceptOnline_NeedsNoPin_TheLinkIsTheAuthentication()
     {
         var (_, _, quotes, loan) = await ArrangeAsync();

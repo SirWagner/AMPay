@@ -67,10 +67,18 @@
         @if (q.Status == QuoteStatus.Accepted)
         {
             <p>You accepted this quote on @SastTime(q.AcceptedUtc!.Value).</p>
-            <form action="@basePath/agreement" method="post" class="mb-0">
-                @Html.AntiForgeryToken()
-                <button type="submit" class="btn btn-primary btn-lg">Read and sign your credit agreement</button>
-            </form>
+            @if (Model.AgreementSigned)
+            {
+                <p>Your credit agreement @Model.AgreementReference is signed.</p>
+                <a href="@basePath/agreement.pdf" class="btn btn-primary btn-lg">Download your signed agreement</a>
+            }
+            else
+            {
+                <form action="@basePath/agreement" method="post" class="mb-0">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-primary btn-lg">Read and sign your credit agreement</button>
+                </form>
+            }
         }
         else if (q.Status == QuoteStatus.Declined)
         {
@@ -82,7 +90,43 @@
         }
         else
         {
-            @if (Model.CanAcceptOnline)
+            @if (Model.CanAcceptOnline && Model.AgreementReference is not null)
+            {
+                <p>
+                    Read your quote above and your full credit agreement
+                    <a href="@basePath/agreement.pdf"><strong>@Model.AgreementReference (PDF)</strong></a>.
+                    Then tick the boxes, type your ID number and name, and accept and sign in one step.
+                </p>
+                <form action="@basePath/accept" method="post" class="quote-accept">
+                    @Html.AntiForgeryToken()
+                    @for (var i = 0; i < Model.Consents.Count; i++)
+                    {
+                        <label class="check consent">
+                            <input type="checkbox" name="consent" value="@i" required />
+                            <span>@Model.Consents[i]</span>
+                        </label>
+                    }
+                    <div class="form-grid" style="margin-top:.75rem;">
+                        <div class="field">
+                            <label for="idNumber">Your ID number</label>
+                            <input id="idNumber" name="idNumber" inputmode="numeric" maxlength="13" autocomplete="off" required />
+                        </div>
+                        <div class="field">
+                            <label for="fullName">Your full name, as your signature</label>
+                            <input id="fullName" name="fullName" maxlength="200" autocomplete="name" required />
+                        </div>
+                    </div>
+                    <label class="check consent">
+                        <input type="checkbox" name="accepted" value="true" required />
+                        <span>
+                            I have read and accept credit agreement @Model.AgreementReference, its costs, the payment schedule, the budget
+                            and the DebiCheck debit order mandate. Typing my name and clicking the button below is my electronic signature.
+                        </span>
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-lg" style="margin-top:.75rem;">Accept the quote and sign the agreement</button>
+                </form>
+            }
+            else if (Model.CanAcceptOnline)
             {
                 <p>Tick the three boxes and accept. You then go straight on to read and sign your credit agreement.</p>
                 {

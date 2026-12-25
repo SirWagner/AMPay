@@ -80,10 +80,37 @@ public class QuoteLinkController : Controller
     [HttpPost("accept")]
     [ValidateAntiForgeryToken]
     [EnableRateLimiting(RateLimits.SigningPin)]
-    public async Task<IActionResult> Accept(string token, string? pin, int[]? consent)
+    public async Task<IActionResult> Accept(string token, string? pin, int[]? consent,
+        string? fullName = null, string? idNumber = null, bool accepted = false)
     {
         var quote = await _quotes.FindByTokenAsync(token);
         if (quote is null) return Gone();
+
+        // One step: the agreement went with the quote, so accepting the quote signs it too.
+        var contract = await OpenAgreementAsync(quote.LoanId);
+        if (contract is not null && fullName is not null)
+        {
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            var agent = Request.Headers.UserAgent.ToString();
+            try
+            {
+                if (!accepted) throw new ContractException("Tick the box to confirm you accept the agreement.");
+                if (string.IsNullOrWhiteSpace(fullName)) throw new ContractException("Type your full name as your signature.");
+                // A wrong ID number is counted on the agreement and nothing is accepted.
+                if (!ContractService.IdMatches(contract, idNumber))
+                    await _contracts.SignOnlineAsync(contract, null, fullName, idNumber, true, ip, agent);
+
+                await _quotes.AcceptOnlineAsync(quote, null, consent ?? Array.Empty<int>(), ip, agent);
+                await _contracts.SignOnlineAsync(contract, null, fullName, idNumber, true, ip, agent);
+                TempData["QuoteNotice"] = "Thank you - you have accepted the quote and signed your credit agreement. " +
+                                          "A signed copy has been emailed to you, and you can download it below.";
+            }
+            catch (ContractException ex)
+            {
+                TempData["QuoteError"] = ex.Message;
+            }
+            return Back(token);
+        }
 
         try
         {
@@ -102,6 +129,28 @@ public class QuoteLinkController : Controller
         // Straight on to the agreement: same visit, no second message.
         return await ToAgreementAsync(token, quote, "Thank you - you have accepted the quote.");
     }
+
+    /// <summary>The agreement that goes with this quote, as a PDF: signed copy once signed.</summary>
+    [HttpGet("agreement.pdf")]
+    public async Task<IActionResult> AgreementPdf(string token)
+    {
+        var quote = await _quotes.FindByTokenAsync(token);
+        if (quote is null) return Gone();
+
+        var contract = await _db.LoanContracts.AsNoTracking()
+            .Where(c => c.LoanId == quote.LoanId && c.Status != ContractStatus.Voided)
+            .OrderByDescending(c => c.Issue).FirstOrDefaultAsync();
+        if (contract is null) return Gone();
+
+        var name = new string(contract.Reference.Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '-').ToArray())
+                   + (contract.Status == ContractStatus.Signed ? "-signed" : "") + ".pdf";
+        return File(_contracts.RenderPublicPdf(contract), "application/pdf", name);
+    }
+
+    private Task<LoanContract?> OpenAgreementAsync(Guid loanId) =>
+        _db.LoanContracts
+            .Where(c => c.LoanId == loanId && c.Status != ContractStatus.Voided && c.Status != ContractStatus.Signed)
+            .OrderByDescending(c => c.Issue).FirstOrDefaultAsync();
 
     /// <summary>The accepted quote's agreement: issued now if need be, and opened for signing.</summary>
     [HttpPost("agreement")]
@@ -165,6 +214,9 @@ public class QuoteLinkController : Controller
     private async Task<QuotePageModel> PageAsync(string token, CreditQuote q, string? error, string? notice)
     {
         var snapshot = QuoteService.ReadSnapshot(q).ForPublicView();
+        var agreement = await _db.LoanContracts.AsNoTracking()
+            .Where(c => c.LoanId == q.LoanId && c.Status != ContractStatus.Voided)
+            .OrderByDescending(c => c.Issue).FirstOrDefaultAsync();
         var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == q.TenantId);
         var lender = tenant.TradingName ?? tenant.Name;
 
@@ -184,7 +236,9 @@ public class QuoteLinkController : Controller
             MaskedMobile = ContractFormat.MaskMobile(snapshot.Borrower.Mobile),
             Stubbed = _quotes.MessagesAreStubbed,
             Error = error,
-            Notice = notice
+            Notice = notice,
+            AgreementReference = agreement?.Reference,
+            AgreementSigned = agreement?.Status == ContractStatus.Signed
         };
     }
 

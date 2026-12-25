@@ -83,7 +83,25 @@ public class ContractService
     /// Freezes the loan as it stands into a new pack. Any pack still open on the loan is
     /// voided: there is only ever one pack a client can sign.
     /// </summary>
-    public async Task<LoanContract> IssueAsync(Guid loanId, string? userId, CancellationToken ct = default)
+    /// <summary>
+    /// The agreement for a quote that is being sent: issued with it, so the client gets both in one
+    /// email and accepts the quote and signs the agreement in one step. An open agreement already
+    /// built from the same terms is reused.
+    /// </summary>
+    public async Task<LoanContract> IssueWithQuoteAsync(CreditQuote quote, string? userId, CancellationToken ct = default)
+    {
+        var open = await _db.LoanContracts
+            .Where(c => c.LoanId == quote.LoanId && c.Status != ContractStatus.Voided && c.Status != ContractStatus.Signed)
+            .OrderByDescending(c => c.Issue).FirstOrDefaultAsync(ct);
+        if (open is not null && ReadSnapshot(open).TermsFingerprint() == quote.TermsHash) return open;
+        return await IssueAsync(quote.LoanId, userId, ct, quote);
+    }
+
+    /// <summary>True when the ID number typed matches the borrower's on the agreement.</summary>
+    public static bool IdMatches(LoanContract contract, string? idNumber) =>
+        Digits(idNumber) is { Length: > 0 } typed && typed == Digits(ReadSnapshot(contract).Borrower.IdNumber);
+
+    public async Task<LoanContract> IssueAsync(Guid loanId, string? userId, CancellationToken ct = default, CreditQuote? withQuote = null)
     {
         var loan = await _db.Loans
             .Include(l => l.CreditPackage)
@@ -94,7 +112,7 @@ public class ContractService
         if (loan.Status != LoanStatus.Approved)
             throw new ContractException("A contract can be issued only for an approved loan that has not been paid out.");
 
-        var quote = await _db.CreditQuotes.AsNoTracking()
+        var quote = withQuote ?? await _db.CreditQuotes.AsNoTracking()
             .Where(q => q.LoanId == loan.Id && q.Status == QuoteStatus.Accepted)
             .OrderByDescending(q => q.Issue)
             .FirstOrDefaultAsync(ct)
