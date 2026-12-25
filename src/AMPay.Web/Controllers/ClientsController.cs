@@ -1029,14 +1029,8 @@ public partial class ClientsController : Controller
         if (client is null) return NotFound();
         await _db.Entry(client).Collection(c => c.Addresses).LoadAsync();
 
-        // The bureau report is paid for, so it is the final check: only a client the lender's
-        // own screening has passed (or an administrator has let through) gets one.
-        var screening = await _screening.EvaluateAsync(id, ScreeningTrigger.DetailsChanged, User.Identity?.Name);
-        if (screening?.AllowsCreditCheck != true)
-        {
-            TempData["Error"] = "The credit check is the final check. The client must be Good to go first.";
-            return RedirectToAction(nameof(GoodToGo), new { id });
-        }
+        // Good to go is information for the lender, not a gate: the credit check may run whatever it says.
+        await _screening.EvaluateAsync(id, ScreeningTrigger.DetailsChanged, User.Identity?.Name);
 
         if (!consent)
         {
@@ -1508,7 +1502,7 @@ public partial class ClientsController : Controller
             done.Add(OnboardingStep.Budgets);
         if (await _db.ClientNotes.AnyAsync(n => n.ClientId == clientId)) done.Add(OnboardingStep.Notes);
         if (await _db.ClientReferences.AnyAsync(r => r.ClientId == clientId)) done.Add(OnboardingStep.References);
-        if ((await _screening.LatestAsync(clientId))?.AllowsCreditCheck == true) done.Add(OnboardingStep.GoodToGo);
+        if (await _screening.LatestAsync(clientId) is not null) done.Add(OnboardingStep.GoodToGo);
 
         // Documents count as done only once the required ones are actually accepted -
         // uploading a file is not the same as having it pass.
