@@ -68,7 +68,12 @@ public static class DependencyInjection
                 "Messaging:UseStubs is false but no SMS or email provider is registered. " +
                 "Implement IMessageSender against the chosen provider and register it in AddAMPayInfrastructure.");
 
-        services.AddScoped<IMessageSender, OutboxMessageSender>();
+        // Email goes out through the business's mailbox once one is configured (Email section);
+        // SMS stays recorded-only until an SMS provider is chosen.
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        var email = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
+        if (email.IsConfigured) services.AddScoped<IMessageSender, SmtpMessageSender>();
+        else services.AddScoped<IMessageSender, OutboxMessageSender>();
         services.AddSingleton<IContractRenderer, MigraDocContractRenderer>();
         services.AddScoped<ContractService>();
         services.AddScoped<QuoteService>();
