@@ -29,8 +29,11 @@
     <div class="row-actions">
         @if (Model.CanOpenClientFile)
         {
-            <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId"
-               class="btn btn-outline">Back to client</a>
+            @if (ViewBag.Wizard is null)
+            {
+                <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId"
+                   class="btn btn-outline">Back to client</a>
+            }
             <a asp-controller="Clients" asp-action="CreditCheck" asp-route-id="@Model.ClientId"
                class="btn btn-outline">Next: credit check &rarr;</a>
         }
