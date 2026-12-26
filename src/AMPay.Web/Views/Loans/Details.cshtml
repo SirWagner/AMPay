@@ -31,13 +31,7 @@
             <partial name="_LoanStatus" model="Model.Status" />
         </p>
     </div>
-    <div class="row-actions">
-        @if (Model.Status == LoanStatus.Disbursed)
-        {
-            <a href="#settlement" class="btn btn-primary">Early settlement</a>
-        }
-        <a asp-action="Index" class="btn btn-outline">All loans</a>
-    </div>
+    <a asp-action="Index" class="btn btn-outline">All loans</a>
 </div>
 
 <div class="stat-grid">
