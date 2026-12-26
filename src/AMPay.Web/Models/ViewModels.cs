@@ -127,7 +127,7 @@ public static class OnboardingSteps
     /// </summary>
     public static readonly IReadOnlyList<(OnboardingStep Step, string Label, string Action)> All = new[]
     {
-        (OnboardingStep.General,      "General",       "General"),
+        (OnboardingStep.General,      "General",       "Edit"),
         (OnboardingStep.Employment,   "Employment",    "Employment"),
         (OnboardingStep.Financial,    "Financial",     "Financial"),
         (OnboardingStep.Budgets,      "Budgets",       "Budgets"),
@@ -169,6 +169,13 @@ public class WizardContext
     public string ClientName { get; set; } = "";
     public OnboardingStep CurrentStep { get; set; }
     public HashSet<OnboardingStep> CompletedSteps { get; set; } = new();
+    public ClientStatus Status { get; set; }
+
+    /// <summary>When the photo was taken (cache key), or null when there is none.</summary>
+    public long? PhotoTicks { get; set; }
+
+    /// <summary>Same rule as the client page: may borrow, with the ID document and payslip accepted.</summary>
+    public bool CanRaiseLoan { get; set; }
 }
 
 public class GeneralStepModel
@@ -499,7 +506,8 @@ public class CreateMandateModel
     [Display(Name = "Authentication route")]
     public MandateType MandateType { get; set; } = MandateType.DebiCheckTt1RealTime;
 
-    [Required, Display(Name = "Account reference"), StringLength(32)]
+    [Required, Display(Name = "Account reference"), StringLength(22)]
+    [RegularExpression("^[A-Za-z0-9]+$", ErrorMessage = "Letters and numbers only - Netcash refuses dashes, spaces and other characters.")]
     public string AccountReference { get; set; } = "";
 
     [Display(Name = "Mandate template"), StringLength(14)]

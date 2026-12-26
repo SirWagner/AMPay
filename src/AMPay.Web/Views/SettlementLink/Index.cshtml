@@ -1,0 +1,114 @@
+@using static AMPay.Domain.Contracts.ContractFormat
+@model AMPay.Web.Controllers.SettlementPageModel
+@{
+    Layout = "_PublicLayout";
+    ViewData["Title"] = "Settlement statement";
+    var q = Model.Quote;
+    var basePath = "/s/" + Uri.EscapeDataString(Model.Token);
+    var open = q.IsOpenOn(Model.Today);
+    var contact = Model.LenderContact is null ? "" : " on " + Model.LenderContact;
+}
+
+<div class="page-head">
+    @if (Model.LogoDataUri is not null)
+    {
+        <img src="@Model.LogoDataUri" alt="@Model.Lender logo" style="max-height:56px;max-width:220px;display:block;margin-bottom:.5rem;" />
+    }
+    <h1 style="font-size:1.35rem;">Settle your loan @Model.LoanNumber</h1>
+    @if (q.Status == SettlementQuoteStatus.Paid)
+    {
+        <p class="lede">Hello @Model.ClientName. Your settlement payment was received and your loan with @Model.Lender is closed. Thank you.</p>
+    }
+    else if (open)
+    {
+        <p class="lede">
+            Hello @Model.ClientName. To close your loan with @Model.Lender, pay <strong>@Money(q.SettlementAmount)</strong>
+            by <strong>@Date(q.ExpiresOn)</strong>. This amount is fixed until then.
+        </p>
+        <ol class="small" style="margin:.25rem 0 0 1.1rem;">
+            <li>Read the statement below or download the <a href="@basePath/statement.pdf">PDF</a>.</li>
+            <li>Accept it: type your ID number and full name.</li>
+            <li>Pay by card or instant EFT with <strong>Pay now</strong>. When the payment clears, your loan closes.</li>
+        </ol>
+    }
+    else
+    {
+        <p class="lede">This settlement statement is no longer open. Ask @Model.Lender for a new one@(contact).</p>
+    }
+</div>
+
+@if (Model.Notice is not null) { <div class="alert alert-success">@Model.Notice</div> }
+@if (Model.Error is not null) { <div class="alert alert-error">@Model.Error</div> }
+
+<div class="quote-summary">
+    <div><span class="muted small">Settlement amount</span><strong>@Money(q.SettlementAmount)</strong></div>
+    <div><span class="muted small">Pay by</span><strong>@Date(q.ExpiresOn)</strong></div>
+    <div><span class="muted small">Settlement date</span><strong>@Date(q.SettlementDate)</strong></div>
+</div>
+
+<div class="card">
+    <div class="card-head flex-between">
+        <h3>Statement <span class="mono">@q.Reference</span></h3>
+        <a href="@basePath/statement.pdf" class="small">Download PDF</a>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <tr><td>Opening balance (amount lent)</td><td class="num">@Money(q.AmountLent)</td></tr>
+            <tr><td>Fees levied (initiation and service fees, VAT)</td><td class="num">@Money(q.FeesLevied)</td></tr>
+            <tr><td>Interest accrued</td><td class="num">@Money(q.InterestAccrued)</td></tr>
+            <tr><td>Insurance costs levied</td><td class="num">@Money(q.InsuranceLevied)</td></tr>
+            <tr><td>Collection, default administration and legal costs</td><td class="num">@Money(q.CollectionCosts + q.DefaultAdministrationCosts + q.LegalFees)</td></tr>
+            <tr><td>Less: payments received</td><td class="num">-@Money(q.PaymentsReceived)</td></tr>
+            <tr><th>Outstanding balance</th><th class="num">@Money(q.OutstandingBalance)</th></tr>
+            <tr><td>Chargeable interest to @Date(q.SettlementDate)</td><td class="num">@Money(q.ChargeableInterest)</td></tr>
+            <tr><td>Chargeable fees and insurance for the current period</td><td class="num">@Money(q.ChargeableFees)</td></tr>
+            <tr><th>Settlement amount</th><th class="num">@Money(q.SettlementAmount)</th></tr>
+        </table>
+        <p class="muted small">
+            You may settle at any time without notice or penalty (National Credit Act, section 125). No interest or service
+            fee is charged for any period after the settlement date.
+        </p>
+    </div>
+</div>
+
+@if (open)
+{
+    <div class="card" id="accept">
+        <div class="card-head"><h3>1. Accept the statement</h3></div>
+        <div class="card-body">
+            @if (q.AcceptedUtc is { } acc)
+            {
+                <p>Accepted by @q.AcceptedName on @SastTime(acc). <a href="@basePath/statement.pdf">Download your copy</a>.</p>
+            }
+            else
+            {
+                <form action="@basePath/accept" method="post">
+                    @Html.AntiForgeryToken()
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="idNumber">Your ID number</label>
+                            <input id="idNumber" name="idNumber" inputmode="numeric" maxlength="13" autocomplete="off" required />
+                        </div>
+                        <div class="field">
+                            <label for="fullName">Your full name</label>
+                            <input id="fullName" name="fullName" maxlength="200" autocomplete="name" required />
+                        </div>
+                    </div>
+                    <label class="check consent">
+                        <input type="checkbox" name="accepted" value="true" required />
+                        <span>I accept settlement statement @q.Reference: I will pay @Money(q.SettlementAmount) by @Date(q.ExpiresOn) to close loan @Model.LoanNumber.</span>
+                    </label>
+                    <button type="submit" class="btn btn-primary" style="margin-top:.75rem;">Accept the statement</button>
+                </form>
+            }
+        </div>
+    </div>
+
+    <div class="card" id="pay">
+        <div class="card-head"><h3>2. Pay @Money(q.SettlementAmount)</h3></div>
+        <div class="card-body">
+            <p>Pay securely by card or instant EFT through Netcash Pay Now. Your loan closes as soon as the payment clears.</p>
+            <a href="@basePath/pay" class="btn btn-primary btn-lg">Pay now</a>
+        </div>
+    </div>
+}

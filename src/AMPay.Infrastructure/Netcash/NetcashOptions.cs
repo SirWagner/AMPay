@@ -65,7 +65,7 @@ public class NetcashOptions
     public NetcashServiceId ValidationKeyService { get; set; } = NetcashServiceId.Account;
 
     /// <summary>Which key AVS (on the NIF debit-order endpoint) is called with.</summary>
-    public NetcashServiceId AvsKeyService { get; set; } = NetcashServiceId.DebitOrders;
+    public NetcashServiceId AvsKeyService { get; set; } = NetcashServiceId.RiskReports;
 
     /// <summary>Base URL Netcash posts callbacks back to. Must be publicly reachable over HTTPS.</summary>
     public string? CallbackBaseUrl { get; set; }

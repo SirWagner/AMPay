@@ -5,11 +5,10 @@
     var client = (Client)ViewBag.Client;
     var hasSaId = client.IsSaIdNumber && AMPay.Domain.Validation.SaIdNumber.IsValid(client.IdNumber);
     var screening = ViewBag.Screening as ClientScreening;
-    var unlocked = screening?.AllowsCreditCheck == true;
 }
 
 <div class="page-head">
-    <h1>@wizard.ClientName</h1>
+    <partial name="_ClientTitle" model="wizard" />
     <p class="lede">@OnboardingSteps.Caption(OnboardingStep.CreditCheck) &mdash; credit bureau check. The final check, and the one that is paid for.</p>
 </div>
 
@@ -20,16 +19,15 @@
         <div class="card">
             <div class="card-head"><h2>Run a credit check</h2></div>
             <div class="card-body">
-                @if (!unlocked)
+                @if (screening is not null)
                 {
-                    <div class="alert alert-warn">
-                        <strong>Locked.</strong> This client is
-                        <span class="badge @(screening is null ? "badge-grey" : ScreeningDisplay.Tone(screening.Outcome))">@(screening is null ? "not screened" : AMPay.Domain.Credit.GoodToGo.Label(screening.Outcome))</span>.
-                        A bureau report costs money, so it is run only once your own good-to-go check has passed.
-                    </div>
-                    <a asp-action="GoodToGo" asp-route-id="@client.Id" class="btn btn-primary">Open the good-to-go check</a>
+                    <p class="muted small">
+                        For information: good to go says
+                        <span class="badge @ScreeningDisplay.Tone(screening.Outcome)">@AMPay.Domain.Credit.GoodToGo.Label(screening.Outcome)</span>
+                        (<a asp-action="GoodToGo" asp-route-id="@client.Id">see why</a>). It does not stop the credit check.
+                    </p>
                 }
-                else if (!hasSaId)
+                @if (!hasSaId)
                 {
                     <div class="alert alert-warn mb-0">A credit check needs a valid South African ID number on the client's file. Add it on the General step.</div>
                 }

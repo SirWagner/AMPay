@@ -9,11 +9,21 @@
 }
 
 <div class="page-head">
-    <h1>@(isNew ? "Capture a new client" : Model.FirstName + " " + Model.Surname)</h1>
-    <p class="lede">
-        @OnboardingSteps.Caption(OnboardingStep.General) &mdash; general details. Everything the DebiCheck mandate needs about who
-        this person is.
-    </p>
+    <div>
+        @if (isNew)
+        {
+            <h1>Capture a new client</h1>
+        }
+        else
+        {
+            @if (wizard is not null) { <partial name="_ClientTitle" model="wizard" /> }
+            else { <h1>@Model.FirstName @Model.Surname</h1> }
+        }
+        <p class="lede">
+            @OnboardingSteps.Caption(OnboardingStep.General) &mdash; general details. Everything the DebiCheck mandate needs about who
+            this person is.
+        </p>
+    </div>
 </div>
 
 <div class="@(wizard is null ? "" : "wizard")">

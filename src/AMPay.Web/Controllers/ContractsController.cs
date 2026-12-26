@@ -136,7 +136,7 @@ public class ContractsController : Controller
         return View(new ContractPageModel
         {
             Contract = contract,
-            Document = DocumentFor(contract, names),
+            Document = DocumentFor(contract, names) with { LogoDataUri = _contracts.LogoDataUri(contract.TenantId) },
             LoanNumber = loanNumber,
             CanDecide = canDecide,
             CanCapture = canDecide || User.IsInRole(AppRoles.Capturer),
@@ -170,14 +170,15 @@ public class ContractsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Policy = AppPolicies.CanCapture)]
-    public async Task<IActionResult> Send(Guid id, bool sms, bool email)
+    public async Task<IActionResult> Send(Guid id, bool sms, bool email, bool app, [FromServices] AMPay.Web.Services.ClientPortalPublisher publisher)
     {
         var contract = await LoadAsync(id);
         if (contract is null) return NotFound();
 
         try
         {
-            var outcome = await _contracts.SendAsync(id, sms, email, PublicBaseUrl(), _users.GetUserId(User));
+            var outcome = await _contracts.SendAsync(id, sms, email, PublicBaseUrl(), _users.GetUserId(User), byApp: app);
+            if (app) TempData["Info"] = await publisher.ShowInAppAsync(_db.LoanContracts.Where(c => c.Id == id).Select(c => c.ClientId).First());
 
             var sent = string.Join(" and ", outcome.SentTo);
             var skipped = outcome.Skipped.Count == 0 ? "" : $" Not sent: {string.Join("; ", outcome.Skipped)}.";
@@ -199,6 +200,28 @@ public class ContractsController : Controller
     }
 
     // ---------------------------------------------------------------- paper signature
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.CanCapture)]
+    public async Task<IActionResult> EmailCopy(Guid id)
+    {
+        var tenantId = await _db.LoanContracts.AsNoTracking().Where(c => c.Id == id).Select(c => (Guid?)c.TenantId).FirstOrDefaultAsync();
+        if (tenantId is null) return NotFound();
+        await _tenant.LoadAsync();
+        _tenant.EnsureCanAccess(tenantId.Value);
+
+        try
+        {
+            var to = await _contracts.EmailCopyAsync(id);
+            TempData["Success"] = $"The agreement PDF was emailed to {to}.";
+        }
+        catch (ContractException ex)
+        {
+            TempData["Error"] = ex.Message;
+        }
+        return RedirectToAction(nameof(Details), new { id });
+    }
 
     [HttpPost]
     [ValidateAntiForgeryToken]

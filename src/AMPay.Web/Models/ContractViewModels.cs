@@ -9,7 +9,8 @@ namespace AMPay.Web.Models;
 public record ContractDocumentView(
     ContractSnapshot Snapshot,
     string Hash,
-    ContractSignatureRecord? Signature);
+    ContractSignatureRecord? Signature,
+    string? LogoDataUri = null);
 
 /// <summary>The staff page for one pack.</summary>
 public class ContractPageModel
@@ -107,6 +108,9 @@ public class QuotePageModel
     public string? LenderContact { get; init; }
     public required IReadOnlyList<string> Consents { get; init; }
     public bool CanAcceptOnline { get; init; }
+    /// <summary>The agreement sent with this quote, if any: accepted and signed in one step.</summary>
+    public string? AgreementReference { get; init; }
+    public bool AgreementSigned { get; init; }
     public bool PinSent { get; init; }
     public string? MaskedMobile { get; init; }
     public bool Stubbed { get; init; }

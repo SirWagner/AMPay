@@ -187,6 +187,12 @@ public class TenantsController : Controller
         var (logoBytes, logoType, logoError) = await ReadLogoAsync(logo);
         if (logoError is not null) ModelState.AddModelError("logo", logoError);
 
+        var account = model.NetcashAccountNumber?.Trim();
+        if (!string.IsNullOrEmpty(account) &&
+            await _db.Tenants.AnyAsync(t => t.Id != model.Id && t.NetcashAccountNumber == account))
+            ModelState.AddModelError(nameof(model.NetcashAccountNumber),
+                "Another customer already uses this Netcash account. Each business has its own Netcash account.");
+
         if (!ModelState.IsValid)
         {
             ViewBag.HasLogo = await _db.TenantLogos.AnyAsync(l => l.TenantId == model.Id);

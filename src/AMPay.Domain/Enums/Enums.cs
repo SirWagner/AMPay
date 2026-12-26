@@ -233,7 +233,9 @@ public enum QuoteAcceptanceMethod
     /// <summary>On the quote page, with a PIN sent to the client's cell.</summary>
     OnlineOtp = 1,
     /// <summary>In the branch, recorded by staff.</summary>
-    InBranch = 2
+    InBranch = 2,
+    /// <summary>On the page the emailed (or SMSed) link opens; the private link is the authentication.</summary>
+    EmailLink = 3
 }
 
 /// <summary>How a contract was signed.</summary>
@@ -243,7 +245,9 @@ public enum SignatureMethod
     /// <summary>One-time code to the client's cell, then accepted online.</summary>
     OnlineOtp = 1,
     /// <summary>Signed on paper; a scan uploaded by staff.</summary>
-    UploadedSignedCopy = 2
+    UploadedSignedCopy = 2,
+    /// <summary>Signed on the page the client's private link opens: typed name, ID number and a tick.</summary>
+    EmailLink = 3
 }
 
 /// <summary>
@@ -365,7 +369,9 @@ public enum CollectionChannel
     /// <summary>A Netcash Pay Now checkout (card, Instant EFT, PayShap and so on).</summary>
     PayNow = 1,
     /// <summary>Cash, EFT into the lender's account or anything else recorded by hand.</summary>
-    Manual = 2
+    Manual = 2,
+    /// <summary>An ordinary debit order against a signed eMandate (Netcash TwoDay batch).</summary>
+    DebitOrder = 3
 }
 
 public enum CollectionStatus

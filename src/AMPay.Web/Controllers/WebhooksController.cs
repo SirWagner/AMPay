@@ -45,79 +45,61 @@ public class WebhooksController : Controller
     /// </summary>
     [HttpPost("debicheck")]
     [IgnoreAntiforgeryToken]
-    public async Task<IActionResult> DebiCheck([FromBody] DebiCheckPostback? postback)
+    public async Task<IActionResult> DebiCheck([FromServices] AMPay.Web.Services.EMandateChecker checker)
     {
-        if (postback is null)
+        // JSON or a form post: the field names are the same.
+        DebiCheckPostback? postback = null;
+        try
+        {
+            if (Request.HasFormContentType)
+            {
+                var form = await Request.ReadFormAsync();
+                string? F(string k) => form.TryGetValue(k, out var v) ? v.ToString().Trim() : null;
+                postback = new DebiCheckPostback
+                {
+                    AccountReference = F("AccountReference") ?? F("AccountRef"), ContractReference = F("ContractReference"),
+                    Process = F("Process"), Status = F("Status")
+                };
+            }
+            else
+            {
+                postback = await JsonSerializer.DeserializeAsync<DebiCheckPostback>(Request.Body,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            }
+        }
+        catch (JsonException) { }
+
+        if (postback is null || (postback.AccountReference is null && postback.ContractReference is null))
         {
             _log.LogWarning("DebiCheck postback received with an unreadable body.");
             return Ok();
         }
 
-        _log.LogInformation(
-            "DebiCheck postback: reference {AccountReference}, contract {ContractReference}, " +
-            "process {Process}, status {Status}.",
+        _log.LogInformation("DebiCheck postback: reference {AccountReference}, contract {ContractReference}, process {Process}, status {Status}.",
             postback.AccountReference, postback.ContractReference, postback.Process, postback.Status);
 
-        // Match on the contract reference where we have one, since the account reference is
-        // only unique within a tenant.
-        var mandate = await _db.Mandates
-            .Include(m => m.Events)
-            .FirstOrDefaultAsync(m =>
-                (postback.ContractReference != null && m.ContractReference == postback.ContractReference)
-                || m.AccountReference == postback.AccountReference);
-
+        var mandate = await _db.Mandates.FirstOrDefaultAsync(m =>
+            m.MandateType != MandateType.NetcashEMandate &&
+            ((postback.ContractReference != null && m.ContractReference == postback.ContractReference) ||
+             (m.ContractReference == null && m.AccountReference == postback.AccountReference)));
         if (mandate is null)
         {
-            _log.LogWarning("DebiCheck postback did not match any mandate: {Reference}.",
-                postback.AccountReference);
+            _log.LogWarning("DebiCheck postback did not match any mandate: {Reference}.", postback.AccountReference);
             return Ok(); // Always 200, or Netcash retries.
         }
 
-        var from = mandate.Status;
-        var accepted = string.Equals(postback.Status, "Accepted", StringComparison.OrdinalIgnoreCase);
-
+        // The body is a prompt, never proof: the status is read back from Netcash before anything changes.
         mandate.ContractReference ??= postback.ContractReference;
-        mandate.RmsApplied = postback.RMS;
-
-        switch (postback.Process?.ToLowerInvariant())
-        {
-            case "cancellation":
-                mandate.Status = accepted ? MandateStatus.Cancelled : mandate.Status;
-                if (accepted) mandate.CancelledUtc = DateTime.UtcNow;
-                break;
-
-            case "amendment":
-                mandate.Status = accepted ? MandateStatus.Amended : mandate.Status;
-                break;
-
-            default: // Initiation
-                if (accepted)
-                {
-                    mandate.Status = MandateStatus.Authenticated;
-                    mandate.AuthenticatedUtc = postback.Timestamp ?? DateTime.UtcNow;
-                }
-                else
-                {
-                    mandate.Status = MandateStatus.Rejected;
-                }
-                break;
-        }
-
-        // DbSet.Add, not mandate.Events.Add - these entities carry their own Guid key, and
-        // attaching through the navigation would make EF emit an UPDATE for a row that has
-        // never been inserted.
         _db.MandateEvents.Add(new MandateEvent
         {
-            MandateId = mandate.Id,
-            EventType = "PostbackReceived",
-            FromStatus = from,
-            ToStatus = mandate.Status,
-            Detail = $"{postback.Process ?? "Initiation"} {postback.Status}.",
-            RawPayload = JsonSerializer.Serialize(postback),
-            OccurredUtc = postback.Timestamp ?? DateTime.UtcNow
+            MandateId = mandate.Id, EventType = "PostbackReceived", FromStatus = mandate.Status, ToStatus = mandate.Status,
+            Detail = $"{postback.Process ?? "Initiation"} {postback.Status} (being confirmed with Netcash).",
+            RawPayload = JsonSerializer.Serialize(postback)
         });
-
         await _db.SaveChangesAsync();
+
+        if (mandate.ContractReference is not null)
+            await checker.CheckDebiCheckAsync(mandate.TenantId, mandate.Id);
         return Ok();
     }
 

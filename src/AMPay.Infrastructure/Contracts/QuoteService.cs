@@ -79,8 +79,9 @@ public class QuoteService
             .FirstOrDefaultAsync(l => l.Id == loanId, ct)
             ?? throw new ContractException("The loan was not found.");
 
-        if (loan.Status != LoanStatus.Approved)
-            throw new ContractException("A quote can be issued only for an approved loan that has not been paid out.");
+        // A loan paid out before its paperwork was signed may still get it: the debit order waits for it.
+        if (loan.Status is not (LoanStatus.Approved or LoanStatus.Disbursed))
+            throw new ContractException("A quote can be issued only for an approved or paid-out loan.");
 
         var ncr = await _db.Tenants.Where(t => t.Id == loan.TenantId).Select(t => t.NcrNumber).FirstAsync(ct);
         if (string.IsNullOrWhiteSpace(ncr))
@@ -131,12 +132,19 @@ public class QuoteService
 
     /// <summary>Creates a fresh link - any earlier one stops working - and sends it.</summary>
     public async Task<ContractService.SendOutcome> SendAsync(
-        Guid quoteId, bool bySms, bool byEmail, string publicBaseUrl, string? userId, CancellationToken ct = default)
+        Guid quoteId, bool bySms, bool byEmail, string publicBaseUrl, string? userId, CancellationToken ct = default, bool byApp = false)
     {
         var quote = await LoadOpenAsync(quoteId, ct);
 
-        if (!bySms && !byEmail)
-            throw new ContractException("Choose SMS, email or both.");
+        if (!bySms && !byEmail && !byApp)
+            throw new ContractException("Choose the client app, SMS or email.");
+
+        // Quote and agreement travel together: the agreement is issued now and its PDF (which
+        // contains the quote) goes with the email.
+        var contract = await _contracts.IssueWithQuoteAsync(quote, userId, ct);
+        var agreementPdf = new MessageAttachment(
+            new string(contract.Reference.Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '-').ToArray()) + ".pdf",
+            "application/pdf", _contracts.RenderPublicPdf(contract));
 
         var snapshot = ReadSnapshot(quote);
         var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == quote.TenantId, ct);
@@ -158,13 +166,14 @@ public class QuoteService
                 skipped.Add("SMS: no cell number on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultSMS = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Sms, snapshot.Borrower.Mobile,
-                    $"{lender}: your loan quote {quote.Reference} is ready. Read it and accept or decline it here: {link} " +
+                    $"{lender}: your loan quote {quote.Reference} is ready. Read it, accept it and sign your agreement here: {link} " +
                     $"It is valid until {until}.",
                     TenantId: quote.TenantId, Context: context,
                     AuditBody: $"{lender}: your loan quote {quote.Reference} is ready: [link]"), ct);
-                sentTo.Add("SMS");
+                if (resultSMS.Status == MessageStatus.Failed) skipped.Add($"SMS could not be delivered ({resultSMS.Error})");
+                else sentTo.Add("SMS");
             }
         }
 
@@ -174,24 +183,31 @@ public class QuoteService
                 skipped.Add("Email: no email address on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultEmail = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Email, snapshot.Borrower.Email,
                     $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
                     $"Your loan quote {quote.Reference} from {lender} is ready. It shows exactly what the loan will cost " +
                     "you: the amount, every fee, the interest and each instalment.\n\n" +
-                    $"Read it and accept or decline it here:\n{link}\n\n" +
-                    $"The quote is binding on {lender} until {until}. Accepting it does not sign anything yet: " +
-                    "your credit agreement follows for you to sign.\n\n" +
+                    $"Your credit agreement is attached (PDF). Open this link to accept the quote and sign the " +
+                    $"agreement online in one step - no password or PIN is needed:\n{link}\n\n" +
+                    $"The quote is binding on {lender} until {until}. Keep this email private: the link is yours alone. " +
+                    "To sign you will type your full name and ID number.\n\n" +
                     $"If you did not apply for credit with {lender}, do not accept, and contact us on {tenant.ContactNumber}.\n\n{lender}",
-                    Subject: $"Your loan quote {quote.Reference}",
+                    Subject: $"Your loan quote and agreement to sign - {quote.Reference}",
+                    Attachments: new[] { agreementPdf },
                     TenantId: quote.TenantId, Context: context,
                     AuditBody: $"Quote {quote.Reference} link sent (link withheld from the audit copy)."), ct);
-                sentTo.Add("email");
+                if (resultEmail.Status == MessageStatus.Failed) skipped.Add($"Email could not be delivered ({resultEmail.Error})");
+                else sentTo.Add("email");
             }
         }
 
+        // The client's online account shows the link; the PIN still goes to their cell.
+        quote.ClientAppLink = byApp ? link : null;
+        if (byApp) sentTo.Add("client app");
+
         if (sentTo.Count == 0)
-            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Capture the contact details and issue the quote again.");
+            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Check the contact details and try again.");
 
         quote.Status = quote.Status == QuoteStatus.Viewed ? QuoteStatus.Viewed : QuoteStatus.Sent;
         quote.SentUtc = now;
@@ -231,6 +247,9 @@ public class QuoteService
     }
 
     /// <summary>Sends a fresh six-digit PIN to the cell number on the quote. Returns the masked number.</summary>
+    /// <summary>The PIN just sent, only while messages are stubbed (test systems). Null otherwise.</summary>
+    public string? TestPin { get; private set; }
+
     public async Task<string> SendPinAsync(CreditQuote quote, CancellationToken ct = default)
     {
         EnsureOpen(quote);
@@ -255,6 +274,8 @@ public class QuoteService
             throw new ContractException("Three PINs have been sent in the last hour. Try again later.");
 
         var pin = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        // With no SMS provider the PIN reaches nobody; on a test system it is shown on screen instead.
+        TestPin = _messages.IsStubbed ? pin : null;
         quote.OtpHash = PinHash(quote.Id, pin);
         quote.OtpExpiresUtc = now + PinLifetime;
         quote.OtpSentUtc = now;
@@ -280,38 +301,11 @@ public class QuoteService
         var lender = await LenderAsync(quote, ct);
         EnsureAllConsents(ticked, lender);
 
-        if (quote.OtpHash is null || quote.OtpExpiresUtc is null)
-            throw new ContractException("Ask for a PIN first.");
-
-        if (quote.OtpExpiresUtc < DateTime.UtcNow)
-            throw new ContractException("The PIN has expired. Ask for a new one.");
-
-        var pinOk = !string.IsNullOrWhiteSpace(pin) &&
-                    CryptographicOperations.FixedTimeEquals(
-                        Encoding.ASCII.GetBytes(PinHash(quote.Id, pin.Trim())),
-                        Encoding.ASCII.GetBytes(quote.OtpHash));
-
-        if (!pinOk)
-        {
-            quote.OtpFailedAttempts++;
-            if (quote.OtpFailedAttempts >= MaxPinAttempts)
-            {
-                // Burn the PIN: a new one must be requested, which costs a guesser a minute.
-                quote.OtpHash = null;
-                quote.OtpExpiresUtc = null;
-            }
-
-            await _db.SaveChangesAsync(ct);
-            _log.LogWarning("Wrong PIN {Attempt} on quote {Reference}.", quote.OtpFailedAttempts, quote.Reference);
-
-            throw new ContractException(quote.OtpFailedAttempts >= MaxPinAttempts
-                ? "The PIN is wrong. Too many attempts - ask for a new PIN."
-                : "The PIN is wrong.");
-        }
-
+        // No PIN: the private link, sent only to the client's own email or cell, is the authentication.
+        // The ticks, time, IP address and browser are the record of acceptance.
         var snapshot = ReadSnapshot(quote);
         quote.Status = QuoteStatus.Accepted;
-        quote.AcceptanceMethod = QuoteAcceptanceMethod.OnlineOtp;
+        quote.AcceptanceMethod = QuoteAcceptanceMethod.EmailLink;
         quote.AcceptedUtc = DateTime.UtcNow;
         quote.ConsentsJson = JsonSerializer.Serialize(Consents(lender));
         quote.AcceptedMobile = snapshot.Borrower.Mobile;

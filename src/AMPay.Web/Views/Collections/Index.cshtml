@@ -1,0 +1,106 @@
+@using AMPay.Web.Services
+@{
+    var day = (DateTime)ViewBag.Date;
+    var earliest = (DateTime)ViewBag.Earliest;
+    var due = (List<DueInstalment>)ViewBag.Due;
+    var batches = (List<NetcashBatch>)ViewBag.Batches;
+    var waiting = (Dictionary<Guid, int>)ViewBag.Waiting;
+    var ready = due.Where(d => d.Problem is null).ToList();
+    string R(decimal v) => "R " + v.ToString("N2");
+}
+
+<div class="page-head">
+    <h1>Collections</h1>
+    <p class="lede">Debit the instalments due on a day: approved DebiCheck mandates go as a DebiCheck run, signed eMandates as a debit order run. Netcash needs a run two business days before its date - the earliest now is <strong>@earliest.ToString("ddd d MMM yyyy")</strong>.</p>
+</div>
+
+<div class="card">
+    <div class="card-head flex-between">
+        <form method="get" style="display:flex;gap:8px;align-items:center;margin:0;">
+            <label class="small">Action date <input type="date" name="date" value="@day.ToString("yyyy-MM-dd")" min="@earliest.ToString("yyyy-MM-dd")" /></label>
+            <button type="submit" class="btn btn-outline btn-sm">Show</button>
+        </form>
+        @if (ready.Count > 0 && day >= earliest)
+        {
+            <form asp-action="Run" method="post" style="margin:0;" onsubmit="return confirm('Send @ready.Count debit(s), @R(ready.Sum(d => d.Amount)), to Netcash for @day.ToString("d MMM yyyy")?');">
+                <input type="hidden" name="date" value="@day.ToString("yyyy-MM-dd")" />
+                <button type="submit" class="btn btn-primary">Send @ready.Count debit(s) to Netcash</button>
+            </form>
+        }
+    </div>
+    @if (!AMPay.Domain.Reporting.SaPublicHolidays.IsBusinessDay(day))
+    {
+        <div class="alert alert-warn" style="margin:1rem;">@day.ToString("ddd d MMM") is not a business day (weekend or public holiday): banks do not debit on it. Instalments due today are usually collected on the business day before or after.</div>
+    }
+    @if (due.Count == 0)
+    {
+        <div class="empty">Nothing falls due on @day.ToString("d MMM yyyy") on loans being collected.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead><tr><th>Loan</th><th>Client</th><th>#</th><th class="num">Amount</th><th>Debit order</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var d in due)
+                    {
+                        <tr>
+                            <td><a asp-controller="Loans" asp-action="Details" asp-route-id="@d.LoanId">@d.LoanNumber</a></td>
+                            <td>@d.ClientName</td>
+                            <td>@d.Number</td>
+                            <td class="num">@R(d.Amount)</td>
+                            <td class="small">@(d.Route switch { MandateType.NetcashEMandate => "eMandate", null => "-", _ => "DebiCheck" }) @d.Reference</td>
+                            <td>@if (d.Problem is null) { <span class="badge badge-green">Ready</span> } else { <span class="badge badge-amber">@d.Problem</span> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<div class="card">
+    <div class="card-head"><h3>Runs</h3></div>
+    @if (batches.Count == 0)
+    {
+        <div class="empty">No runs yet.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead><tr><th>Run</th><th>Action date</th><th class="num">Debits</th><th class="num">Value</th><th>Netcash</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var b in batches)
+                    {
+                        var open = waiting.TryGetValue(b.Id, out var n) ? n : 0;
+                        <tr>
+                            <td>@b.BatchName<br /><span class="small muted">sent @b.CreatedUtc.AddHours(2).ToString("d MMM HH:mm")</span></td>
+                            <td>@b.ActionDate.ToString("d MMM yyyy")</td>
+                            <td class="num">@b.TransactionCount</td>
+                            <td class="num">R @((b.TotalAmountCents / 100m).ToString("N2"))</td>
+                            <td>
+                                <span class="badge @(b.Status is BatchStatus.Successful ? "badge-green" : b.Status is BatchStatus.Unsuccessful ? "badge-red" : "badge-amber")">@b.Status</span>
+                                @if (b.LoadReportResult is not null) { <div class="small muted">@b.LoadReportResult</div> }
+                                @foreach (var e in b.Errors.Take(5)) { <div class="small">@e.UniqueReference: @e.Message</div> }
+                            </td>
+                            <td style="white-space:nowrap;">
+                                @if (b.FileToken is not null && b.Status is BatchStatus.Uploaded or BatchStatus.ReportRequested)
+                                {
+                                    <form asp-action="Report" asp-route-id="@b.Id" method="post" style="display:inline;margin:0;">
+                                        <button type="submit" class="btn btn-outline btn-sm">Get load report</button>
+                                    </form>
+                                }
+                                @if (open > 0)
+                                {
+                                    <a asp-action="Results" asp-route-id="@b.Id" class="btn btn-outline btn-sm">Record results (@open)</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="small muted" style="padding:0 1rem 1rem;">Uploaded runs may need authorising in the Netcash portal before their cut-off, depending on your Netcash settings. Unpaids come from the banks, usually within three business days of the action date.</p>
+    }
+</div>

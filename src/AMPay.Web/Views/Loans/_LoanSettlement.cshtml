@@ -1,0 +1,131 @@
+@using AMPay.Domain.Reporting
+@using static AMPay.Domain.Contracts.ContractFormat
+@model Loan
+@{
+    var quotes = (List<SettlementQuote>)ViewBag.Settlements;
+    var canCapture = (bool)ViewBag.CanCapture;
+    var today = Sast.DateOf(DateTime.UtcNow);
+    var current = quotes.FirstOrDefault();
+    var paid = quotes.FirstOrDefault(q => q.Status == SettlementQuoteStatus.Paid);
+    var collecting = Model.Status == LoanStatus.Disbursed;
+    string StatusOf(SettlementQuote q) => q.Status switch
+    {
+        SettlementQuoteStatus.Paid => "Paid",
+        SettlementQuoteStatus.Cancelled => "Cancelled",
+        _ when q.IsExpiredOn(today) => "Expired",
+        _ => q.AcceptedUtc is null ? "Issued" : "Accepted"
+    };
+}
+
+@if (collecting || quotes.Count > 0)
+{
+    <div class="card" id="settlement">
+        <div class="card-head flex-between">
+            <h3>Settlement</h3>
+            @if (current is not null) { <span class="badge">@StatusOf(current)</span> }
+        </div>
+        <div class="card-body">
+            @if (paid is not null)
+            {
+                <p>
+                    <strong>Settled</strong> with statement <span class="mono">@paid.Reference</span>:
+                    @Money(paid.PaidAmount ?? paid.SettlementAmount) received @(paid.PaidUtc is { } pu ? SastTime(pu) : "").
+                    The remaining instalments are closed and the paid-up letter is available to the client.
+                </p>
+                @if (paid.RefundDue is > 0)
+                {
+                    <div class="alert alert-warn small">Refund due to the client: <strong>@Money(paid.RefundDue.Value)</strong> received beyond the settlement amount.</div>
+                }
+                @if (Model.Mandate is { } mandate && mandate.Status is not (MandateStatus.Cancelled or MandateStatus.Expired))
+                {
+                    <div class="alert alert-warn small">
+                        The debit order mandate is still active at Netcash.
+                        <a asp-controller="Mandates" asp-action="Details" asp-route-id="@mandate.Id"><strong>Cancel the mandate</strong></a>
+                        so no further debit is taken.
+                    </div>
+                }
+            }
+            else if (current is not null && current.IsOpenOn(today))
+            {
+                <div class="quote-summary">
+                    <div><span class="muted small">Settlement amount</span><strong>@Money(current.SettlementAmount)</strong></div>
+                    <div><span class="muted small">Pay by</span><strong>@Date(current.ExpiresOn)</strong></div>
+                    <div><span class="muted small">Outstanding balance</span><strong>@Money(current.OutstandingBalance)</strong></div>
+                </div>
+                <p class="small">
+                    <span class="mono">@current.Reference</span> for @Date(current.SettlementDate), issued @SastTime(current.IssuedUtc)
+                    @(current.RequestedVia == SettlementRequestedVia.Portal ? "at the client's request on the self-service page" : "by staff").
+                    @if (current.DeliveredUtc is { } del) { <text>Emailed to @current.Recipient @SastTime(del).</text> }
+                    else { <text><strong>Not emailed yet.</strong></text> }
+                    @if (current.AcceptedUtc is { } acc) { <text> Accepted online by @current.AcceptedName @SastTime(acc).</text> }
+                </p>
+                <p class="muted small">
+                    Chargeable interest @Money(current.ChargeableInterest) and fees @Money(current.ChargeableFees) to the settlement date;
+                    no interest or fees after it. Paid in full by @Date(current.ExpiresOn), by Pay Now or a payment you record, the loan settles automatically.
+                </p>
+                var debitBefore = Model.Schedule.Where(e => e.DueDate.Date >= today && e.DueDate.Date <= current.ExpiresOn.Date && e.PaidAmount < e.InstalmentTotal).OrderBy(e => e.DueDate).FirstOrDefault();
+                @if (debitBefore is not null)
+                {
+                    <div class="alert alert-warn small">
+                        An instalment of @Money(debitBefore.InstalmentTotal - debitBefore.PaidAmount) is due on @Date(debitBefore.DueDate), before this statement expires.
+                        If the debit order runs and the client also pays the settlement, the difference is flagged for refund.
+                    </div>
+                }
+                <div class="flex" style="gap:.5rem;flex-wrap:wrap;">
+                    <a asp-controller="Settlements" asp-action="Pdf" asp-route-id="@current.Id" class="btn btn-outline btn-sm">Download PDF</a>
+                    @if (canCapture)
+                    {
+                        <form asp-controller="Settlements" asp-action="Resend" asp-route-id="@current.Id" method="post" style="display:inline">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-outline btn-sm">Email again (new link)</button>
+                        </form>
+                        <form asp-controller="Settlements" asp-action="Cancel" asp-route-id="@current.Id" method="post" style="display:inline">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="reason" value="Cancelled by staff." />
+                            <button type="submit" class="btn btn-outline btn-sm" onclick="return confirm('Cancel settlement statement @current.Reference?');">Cancel statement</button>
+                        </form>
+                    }
+                </div>
+            }
+            else if (collecting)
+            {
+                <p>
+                    The client may settle at any time, free of charge. The statement is worked out from the ledger, locked for
+                    five business days and emailed with a link to accept it online and pay by Pay Now.
+                    @if (current is not null) { <text>The last statement, <span class="mono">@current.Reference</span>, is @StatusOf(current).ToLowerInvariant().</text> }
+                </p>
+            }
+
+            @if (collecting && canCapture && paid is null)
+            {
+                <form asp-controller="Settlements" asp-action="Create" method="post" class="flex" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap;margin-top:.75rem;">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="loanId" value="@Model.Id" />
+                    <div class="field" style="margin:0;">
+                        <label for="settlementDate">Settlement date</label>
+                        <input id="settlementDate" name="settlementDate" type="date" value="@today.ToString("yyyy-MM-dd")"
+                               min="@today.ToString("yyyy-MM-dd")" max="@today.AddDays(AMPay.Infrastructure.Contracts.SettlementService.MaxDaysAhead).ToString("yyyy-MM-dd")" />
+                    </div>
+                    <button type="submit" class="btn btn-primary">@(current?.IsOpenOn(today) == true ? "Prepare a new statement" : "Prepare and email settlement statement")</button>
+                </form>
+            }
+
+            @if (quotes.Count > 1)
+            {
+                <details style="margin-top:.75rem;">
+                    <summary class="small">Earlier statements (@(quotes.Count - 1))</summary>
+                    <table class="table small">
+                        <tr><th>Reference</th><th>For</th><th>Amount</th><th>Status</th><th></th></tr>
+                        @foreach (var q in quotes.Skip(1))
+                        {
+                            <tr>
+                                <td class="mono">@q.Reference</td><td>@Date(q.SettlementDate)</td><td>@Money(q.SettlementAmount)</td><td>@StatusOf(q)</td>
+                                <td><a asp-controller="Settlements" asp-action="Pdf" asp-route-id="@q.Id">PDF</a></td>
+                            </tr>
+                        }
+                    </table>
+                </details>
+            }
+        </div>
+    </div>
+}

@@ -103,7 +103,11 @@ public class DocumentsController : Controller
 
         ViewData["Title"] = $"Documents · {client.FullName}";
 
-        return View(await BuildClientModelAsync(client));
+        var model = await BuildClientModelAsync(client);
+        // The same onboarding side menu as the other client steps, for those who may open them.
+        if (model.CanOpenClientFile)
+            ViewBag.Wizard = await ClientsController.BuildWizardAsync(_db, _screening, id, OnboardingStep.Documents);
+        return View(model);
     }
 
     // ---------------------------------------------------------------- upload

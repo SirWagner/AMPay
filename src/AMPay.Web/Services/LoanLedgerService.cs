@@ -65,8 +65,32 @@ public class LoanLedgerService
 
         await LoadLedgerAsync(loan, ct);
 
+        // A payment that meets an open settlement statement settles the loan at that figure.
+        var settles = false;
+        var receivedOn = Sast.DateOf(receivedUtc);
+        var settlement = await _db.SettlementQuotes
+            .Where(q => q.LoanId == loan.Id && q.Status == SettlementQuoteStatus.Issued)
+            .OrderByDescending(q => q.Issue).FirstOrDefaultAsync(ct);
+        if (settlement is not null && receivedOn <= settlement.ExpiresOn.Date)
+        {
+            var paidSince = loan.Collections.Where(c => c.Status == CollectionStatus.Successful).Sum(c => c.Amount)
+                            - settlement.PaymentsReceived;
+            var due = settlement.SettlementAmount - paidSince;
+            if (amount >= due - 0.005m)
+            {
+                SettlementCalculator.ApplyToSchedule(loan, loan.Schedule, settlement.SettlementDate);
+                settlement.Status = SettlementQuoteStatus.Paid;
+                settlement.PaidUtc = receivedUtc;
+                settlement.PaidAmount = amount;
+                settlement.RefundDue = amount - due > 0.005m ? amount - due : null;
+                settlement.AccessTokenHash = null;
+                settles = true;
+                _log.LogInformation("Settlement {Reference} paid: loan {LoanNumber} settles.", settlement.Reference, loan.LoanNumber);
+            }
+        }
+
         var outstanding = LoanLedger.Outstanding(loan.Schedule);
-        if (amount > outstanding)
+        if (!settles && amount > outstanding)
             return $"That is more than the R {outstanding:N2} still owed on this loan.";
 
         _db.LoanCollections.Add(new LoanCollection
@@ -98,6 +122,22 @@ public class LoanLedgerService
     {
         if (payment.Status != PaymentStatus.Complete || payment.ClientId is null) return false;
         if (await _db.LoanCollections.AnyAsync(c => c.PayNowTransactionId == payment.Id, ct)) return false;
+
+        // The Pay Now link on a settlement statement pays that loan, however many the client has.
+        var forSettlement = await _db.SettlementQuotes.AsNoTracking()
+            .Where(q => q.PayNowTransactionId == payment.Id).Select(q => (Guid?)q.LoanId).FirstOrDefaultAsync(ct);
+        if (forSettlement is { } settlementLoanId)
+        {
+            var target = await _db.Loans.FirstOrDefaultAsync(l => l.Id == settlementLoanId && l.Status == LoanStatus.Disbursed, ct);
+            if (target is not null)
+            {
+                var err = await RecordPaymentAsync(target, CollectionChannel.PayNow, payment.Amount,
+                    payment.CompletedUtc ?? DateTime.UtcNow, payment.PaymentReference, "Settlement payment", null, payment.Id, ct);
+                if (err is null) return true;
+                _log.LogWarning("Settlement Pay Now {Reference} not applied: {Error}", payment.PaymentReference, err);
+                return false;
+            }
+        }
 
         var loans = await _db.Loans
             .Where(l => l.TenantId == payment.TenantId && l.ClientId == payment.ClientId && l.Status == LoanStatus.Disbursed)
@@ -168,7 +208,7 @@ public class LoanLedgerService
             }
 
             var existing = loan.Collections.FirstOrDefault(c =>
-                c.Channel == CollectionChannel.DebiCheck && c.ActionDate.Date == date &&
+                c.Channel is CollectionChannel.DebiCheck or CollectionChannel.DebitOrder && c.ActionDate.Date == date &&
                 (entry is null ? c.ScheduleEntryId == null : c.ScheduleEntryId == entry.Id));
 
             var row = existing ?? new LoanCollection

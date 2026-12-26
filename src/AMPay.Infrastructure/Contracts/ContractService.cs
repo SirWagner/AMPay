@@ -83,7 +83,26 @@ public class ContractService
     /// Freezes the loan as it stands into a new pack. Any pack still open on the loan is
     /// voided: there is only ever one pack a client can sign.
     /// </summary>
-    public async Task<LoanContract> IssueAsync(Guid loanId, string? userId, CancellationToken ct = default)
+    /// <summary>
+    /// The agreement for a quote that is being sent: issued with it, so the client gets both in one
+    /// email and accepts the quote and signs the agreement in one step. An open agreement already
+    /// built from the same terms is reused.
+    /// </summary>
+    public async Task<LoanContract> IssueWithQuoteAsync(CreditQuote quote, string? userId, CancellationToken ct = default)
+    {
+        var open = await _db.LoanContracts
+            .Where(c => c.LoanId == quote.LoanId && c.Status != ContractStatus.Voided && c.Status != ContractStatus.Signed)
+            .OrderByDescending(c => c.Issue).FirstOrDefaultAsync(ct);
+        // Reused only when it may be signed: one built on draft wording is replaced once the wording is approved.
+        if (open is not null && MaySign(open) && ReadSnapshot(open).TermsFingerprint() == quote.TermsHash) return open;
+        return await IssueAsync(quote.LoanId, userId, ct, quote);
+    }
+
+    /// <summary>True when the ID number typed matches the borrower's on the agreement.</summary>
+    public static bool IdMatches(LoanContract contract, string? idNumber) =>
+        Digits(idNumber) is { Length: > 0 } typed && typed == Digits(ReadSnapshot(contract).Borrower.IdNumber);
+
+    public async Task<LoanContract> IssueAsync(Guid loanId, string? userId, CancellationToken ct = default, CreditQuote? withQuote = null)
     {
         var loan = await _db.Loans
             .Include(l => l.CreditPackage)
@@ -91,10 +110,10 @@ public class ContractService
             .FirstOrDefaultAsync(l => l.Id == loanId, ct)
             ?? throw new ContractException("The loan was not found.");
 
-        if (loan.Status != LoanStatus.Approved)
-            throw new ContractException("A contract can be issued only for an approved loan that has not been paid out.");
+        if (loan.Status is not (LoanStatus.Approved or LoanStatus.Disbursed))
+            throw new ContractException("A contract can be issued only for an approved or paid-out loan.");
 
-        var quote = await _db.CreditQuotes.AsNoTracking()
+        var quote = withQuote ?? await _db.CreditQuotes.AsNoTracking()
             .Where(q => q.LoanId == loan.Id && q.Status == QuoteStatus.Accepted)
             .OrderByDescending(q => q.Issue)
             .FirstOrDefaultAsync(ct)
@@ -196,7 +215,7 @@ public class ContractService
     /// chosen channels. The link is returned so staff can also hand it over another way.
     /// </summary>
     public async Task<SendOutcome> SendAsync(
-        Guid contractId, bool bySms, bool byEmail, string publicBaseUrl, string? userId, CancellationToken ct = default)
+        Guid contractId, bool bySms, bool byEmail, string publicBaseUrl, string? userId, CancellationToken ct = default, bool byApp = false)
     {
         var contract = await _db.LoanContracts.FirstOrDefaultAsync(c => c.Id == contractId, ct)
                        ?? throw new ContractException("The contract was not found.");
@@ -206,8 +225,8 @@ public class ContractService
 
         EnsureWordingMaySign(contract);
 
-        if (!bySms && !byEmail)
-            throw new ContractException("Choose SMS, email or both.");
+        if (!bySms && !byEmail && !byApp)
+            throw new ContractException("Choose the client app, SMS or email.");
 
         var snapshot = ReadSnapshot(contract);
         var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == contract.TenantId, ct);
@@ -217,6 +236,7 @@ public class ContractService
         var now = DateTime.UtcNow;
         contract.AccessTokenHash = Hash(token);
         contract.AccessExpiresUtc = now + LinkLifetime;
+        contract.OtpFailedAttempts = 0;
 
         var link = $"{publicBaseUrl.TrimEnd('/')}/sign/{token}";
         var sentTo = new List<string>();
@@ -229,13 +249,14 @@ public class ContractService
                 skipped.Add("SMS: no cell number on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultSMS = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Sms, snapshot.Borrower.Mobile,
                     $"{lender}: your credit agreement {contract.Reference} is ready to read and sign: {link} " +
                     $"The link expires on {ContractFormat.Date(ContractFormat.ToSast(contract.AccessExpiresUtc.Value))}.",
                     TenantId: contract.TenantId, Context: context,
                     AuditBody: $"{lender}: your credit agreement {contract.Reference} is ready to read and sign: [link]"), ct);
-                sentTo.Add("SMS");
+                if (resultSMS.Status == MessageStatus.Failed) skipped.Add($"SMS could not be delivered ({resultSMS.Error})");
+                else sentTo.Add("SMS");
             }
         }
 
@@ -245,24 +266,29 @@ public class ContractService
                 skipped.Add("Email: no email address on file");
             else
             {
-                await _messages.SendAsync(new OutgoingMessage(
+                var resultEmail = await _messages.SendAsync(new OutgoingMessage(
                     MessageChannel.Email, snapshot.Borrower.Email,
                     $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
                     $"Your credit agreement {contract.Reference} with {lender} is ready. It includes your quote, " +
                     "payment schedule, budget and DebiCheck debit order mandate.\n\n" +
                     $"Read it, download a copy and sign it online here:\n{link}\n\n" +
                     $"The link expires on {ContractFormat.Date(ContractFormat.ToSast(contract.AccessExpiresUtc.Value))}. " +
-                    "You will need your ID number and the cell phone the PIN is sent to.\n\n" +
+                    "No password or PIN is needed: you sign by typing your full name and ID number. Keep this email private.\n\n" +
                     $"If you did not apply for credit with {lender}, do not sign, and contact us on {tenant.ContactNumber}.\n\n{lender}",
                     Subject: $"Your credit agreement {contract.Reference}",
                     TenantId: contract.TenantId, Context: context,
                     AuditBody: $"Contract {contract.Reference} signing link sent (link withheld from the audit copy)."), ct);
-                sentTo.Add("email");
+                if (resultEmail.Status == MessageStatus.Failed) skipped.Add($"Email could not be delivered ({resultEmail.Error})");
+                else sentTo.Add("email");
             }
         }
 
+        // The client's online account shows the link; the PIN still goes to their cell.
+        contract.ClientAppLink = byApp ? link : null;
+        if (byApp) sentTo.Add("client app");
+
         if (sentTo.Count == 0)
-            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Capture the contact details and issue the contract again.");
+            throw new ContractException($"Nothing was sent. {string.Join("; ", skipped)}. Check the contact details and try again.");
 
         contract.Status = contract.Status == ContractStatus.Viewed ? ContractStatus.Viewed : ContractStatus.Sent;
         contract.SentUtc = now;
@@ -279,6 +305,30 @@ public class ContractService
     // ---------------------------------------------------------------- the client's side
 
     /// <summary>The pack a signing link opens, or null when the link is wrong, expired or withdrawn.</summary>
+    /// <summary>
+    /// Opens the agreement for the client who has just accepted its quote on their private quote link:
+    /// a fresh signing link, no message sent, so the client goes straight on to sign. Returns the path.
+    /// </summary>
+    public async Task<string> ContinueFromQuoteAsync(Guid contractId, CancellationToken ct = default)
+    {
+        var contract = await _db.LoanContracts.FirstOrDefaultAsync(c => c.Id == contractId, ct)
+                       ?? throw new ContractException("The agreement was not found.");
+        if (!contract.IsOpen) throw new ContractException("This agreement can no longer be signed.");
+        EnsureWordingMaySign(contract);
+
+        var token = NewToken();
+        var now = DateTime.UtcNow;
+        contract.AccessTokenHash = Hash(token);
+        contract.AccessExpiresUtc = now + LinkLifetime;
+        contract.OtpFailedAttempts = 0;
+        contract.SentUtc ??= now;
+        contract.SentChannels ??= "quote link";
+        if (contract.Status == ContractStatus.Issued) contract.Status = ContractStatus.Sent;
+        await _db.SaveChangesAsync(ct);
+
+        return $"/sign/{token}";
+    }
+
     public async Task<LoanContract?> FindByTokenAsync(string? token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token) || token.Length > 100) return null;
@@ -302,6 +352,9 @@ public class ContractService
     }
 
     /// <summary>Sends a fresh six-digit PIN to the cell number on the pack. Returns the masked number.</summary>
+    /// <summary>The PIN just sent, only while messages are stubbed (test systems). Null otherwise.</summary>
+    public string? TestPin { get; private set; }
+
     public async Task<string> SendPinAsync(LoanContract contract, CancellationToken ct = default)
     {
         if (!contract.IsOpen) throw new ContractException("This agreement can no longer be signed.");
@@ -319,6 +372,8 @@ public class ContractService
             throw new ContractException("A PIN was sent less than a minute ago. Wait a moment before asking for another.");
 
         var pin = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        // With no SMS provider the PIN reaches nobody; on a test system it is shown on screen instead.
+        TestPin = _messages.IsStubbed ? pin : null;
         contract.OtpHash = PinHash(contract.Id, pin);
         contract.OtpExpiresUtc = now + PinLifetime;
         contract.OtpSentUtc = now;
@@ -345,50 +400,34 @@ public class ContractService
     {
         if (!contract.IsOpen) throw new ContractException("This agreement can no longer be signed.");
         EnsureWordingMaySign(contract);
+        // The quote comes first: the agreement is signed together with it, never before it.
+        if (!await _db.CreditQuotes.AnyAsync(q => q.LoanId == contract.LoanId && q.Status == QuoteStatus.Accepted, ct))
+            throw new ContractException("Accept the quote first: open the quote link in your email, where you accept the quote and sign this agreement in one step.");
         if (!accepted) throw new ContractException("Tick the box to confirm you have read and accept the agreement.");
         if (string.IsNullOrWhiteSpace(typedName)) throw new ContractException("Type your full name as your signature.");
 
-        if (contract.OtpHash is null || contract.OtpExpiresUtc is null)
-            throw new ContractException("Ask for a PIN first.");
-
+        // No PIN: the private link is the authentication, and the ID number is the check that the
+        // person holding it is the borrower. Five wrong ID numbers close the link until a new one is sent.
         if (contract.OtpFailedAttempts >= MaxPinAttempts)
-            throw new ContractException("Too many wrong PINs. Ask for a new PIN.");
-
-        if (contract.OtpExpiresUtc < DateTime.UtcNow)
-            throw new ContractException("The PIN has expired. Ask for a new one.");
+            throw new ContractException("Too many wrong ID numbers. Ask the lender to send you a new link.");
 
         var snapshot = ReadSnapshot(contract);
 
-        var pinOk = !string.IsNullOrWhiteSpace(pin) &&
-                    CryptographicOperations.FixedTimeEquals(
-                        Encoding.ASCII.GetBytes(PinHash(contract.Id, pin.Trim())),
-                        Encoding.ASCII.GetBytes(contract.OtpHash));
-
-        var idOk = Digits(idNumber) == Digits(snapshot.Borrower.IdNumber);
-
-        if (!pinOk || !idOk)
+        if (Digits(idNumber) != Digits(snapshot.Borrower.IdNumber))
         {
             contract.OtpFailedAttempts++;
-            if (contract.OtpFailedAttempts >= MaxPinAttempts)
-            {
-                // Burn the PIN: a new one must be requested, which costs the guesser a minute.
-                contract.OtpHash = null;
-                contract.OtpExpiresUtc = null;
-            }
-
             await _db.SaveChangesAsync(ct);
 
-            _log.LogWarning("Failed signing attempt {Attempt} on contract {Reference}.",
+            _log.LogWarning("Wrong ID number {Attempt} on contract {Reference}.",
                 contract.OtpFailedAttempts, contract.Reference);
 
-            // One message for both: which of the two was wrong is useful only to an impostor.
             throw new ContractException(contract.OtpFailedAttempts >= MaxPinAttempts
-                ? "The PIN or ID number is wrong. Too many attempts - ask for a new PIN."
-                : "The PIN or ID number is wrong.");
+                ? "The ID number is wrong. Too many attempts - ask the lender to send you a new link."
+                : "The ID number does not match the one on the agreement.");
         }
 
         contract.Status = ContractStatus.Signed;
-        contract.SignatureMethod = SignatureMethod.OnlineOtp;
+        contract.SignatureMethod = SignatureMethod.EmailLink;
         contract.SignedUtc = DateTime.UtcNow;
         contract.SignedName = Trim(typedName, 200);
         contract.SignedIdNumber = Digits(idNumber);
@@ -401,6 +440,50 @@ public class ContractService
         await _db.SaveChangesAsync(ct);
 
         _log.LogInformation("Contract {Reference} signed online.", contract.Reference);
+
+        // The client's own copy, signature record included, straight to their inbox.
+        try { await EmailCopyAsync(contract.Id, ct); }
+        catch (ContractException ex) { _log.LogWarning("Signed copy of {Reference} not emailed: {Reason}", contract.Reference, ex.Message); }
+    }
+
+    /// <summary>
+    /// Emails the client the agreement as a PDF: the signed copy with its signature record once
+    /// signed, otherwise the agreement to read. Returns the address it went to.
+    /// </summary>
+    public async Task<string> EmailCopyAsync(Guid contractId, CancellationToken ct = default)
+    {
+        var contract = await _db.LoanContracts.FirstOrDefaultAsync(c => c.Id == contractId, ct)
+                       ?? throw new ContractException("The agreement was not found.");
+        if (contract.Status == ContractStatus.Voided) throw new ContractException("This agreement was voided.");
+
+        var snapshot = ReadSnapshot(contract);
+        if (string.IsNullOrWhiteSpace(snapshot.Borrower.Email))
+            throw new ContractException("There is no email address on the agreement.");
+
+        var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == contract.TenantId, ct);
+        var lender = tenant.TradingName ?? tenant.Name;
+        var signed = contract.Status == ContractStatus.Signed;
+        var pdf = RenderPublicPdf(contract);
+        var file = new string(contract.Reference.Select(ch => char.IsLetterOrDigit(ch) || ch == '-' ? ch : '-').ToArray()) + (signed ? "-signed" : "") + ".pdf";
+
+        var result = await _messages.SendAsync(new OutgoingMessage(
+            MessageChannel.Email, snapshot.Borrower.Email,
+            $"Dear {snapshot.Borrower.FullName} {snapshot.Borrower.Surname},\n\n" +
+            (signed
+                ? $"Attached is your signed credit agreement {contract.Reference} with {lender}, including the signature record. Keep it for your records.\n\n"
+                : $"Attached is your credit agreement {contract.Reference} with {lender} to read. It is not signed yet.\n\n") +
+            $"If you have questions, contact us on {tenant.ContactNumber}.\n\n{lender}",
+            Subject: signed ? $"Your signed credit agreement {contract.Reference}" : $"Your credit agreement {contract.Reference}",
+            TenantId: contract.TenantId, Context: $"Contract {contract.Reference} copy",
+            Attachments: new[] { new MessageAttachment(file, "application/pdf", pdf) }), ct);
+
+        if (result.Status == MessageStatus.Failed)
+            throw new ContractException($"The email could not be delivered ({result.Error}).");
+        if (result.Status == MessageStatus.Stubbed)
+            throw new ContractException("No email provider is connected, so the agreement was recorded but not delivered.");
+
+        _log.LogInformation("Contract {Reference} PDF emailed to the client.", contract.Reference);
+        return snapshot.Borrower.Email;
     }
 
     // ---------------------------------------------------------------- staff side
@@ -507,11 +590,23 @@ public class ContractService
                 c.SignatureMethod == SignatureMethod.UploadedSignedCopy ? recordedByName : null);
 
     public byte[] RenderPdf(LoanContract contract, string? recordedByName = null) =>
-        _renderer.RenderPdf(ReadSnapshot(contract), contract.SnapshotHash, SignatureOf(contract, recordedByName));
+        _renderer.RenderPdf(ReadSnapshot(contract), contract.SnapshotHash, SignatureOf(contract, recordedByName), LogoOf(contract.TenantId)?.Data);
 
     /// <summary>The copy a signing link downloads: ID number masked, as on the page.</summary>
     public byte[] RenderPublicPdf(LoanContract contract) =>
-        _renderer.RenderPdf(ReadSnapshot(contract).ForPublicView(), contract.SnapshotHash, PublicSignatureOf(contract));
+        _renderer.RenderPdf(ReadSnapshot(contract).ForPublicView(), contract.SnapshotHash, PublicSignatureOf(contract), LogoOf(contract.TenantId)?.Data);
+
+    /// <summary>The lender's logo, if one was uploaded under Branding.</summary>
+    public (byte[] Data, string ContentType)? LogoOf(Guid tenantId)
+    {
+        var logo = _db.TenantLogos.AsNoTracking().Where(l => l.TenantId == tenantId)
+            .Select(l => new { l.Data, l.ContentType }).FirstOrDefault();
+        return logo is null || logo.Data.Length == 0 ? null : (logo.Data, logo.ContentType);
+    }
+
+    /// <summary>The logo as a data: URI, so public pages show it without signing in.</summary>
+    public string? LogoDataUri(Guid tenantId) =>
+        LogoOf(tenantId) is { } l ? $"data:{l.ContentType};base64,{Convert.ToBase64String(l.Data)}" : null;
 
     public static ContractSignatureRecord? PublicSignatureOf(LoanContract c) =>
         SignatureOf(c, null) is { } s ? s with { SignedIdNumber = ContractFormat.MaskId(s.SignedIdNumber) } : null;
@@ -523,6 +618,9 @@ public class ContractService
     /// client then, and the whole flow can be tested before the attorney has signed off.
     /// Once a provider is connected, unapproved wording is never sent or signed.
     /// </summary>
+    /// <summary>False while the agreement carries draft wording (and messages really go out).</summary>
+    public bool MaySign(LoanContract contract) => contract.TemplatesApproved || _messages.IsStubbed;
+
     private void EnsureWordingMaySign(LoanContract contract)
     {
         if (contract.TemplatesApproved || _messages.IsStubbed) return;
