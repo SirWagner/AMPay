@@ -198,6 +198,10 @@
             {
                 <div class="alert alert-success">@ok</div>
             }
+            @if (TempData["Warning"] is string warn)
+            {
+                <div class="alert alert-warn">@warn</div>
+            }
             @if (TempData["Error"] is string err)
             {
                 <div class="alert alert-error">@err</div>

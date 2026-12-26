@@ -99,6 +99,10 @@ public class ActivityRecorder : SaveChangesInterceptor
                 _ => ((string?)null, NotificationTone.Info)
             };
             if (title is null) return null;
+            if (l.Status == LoanStatus.Disbursed && l.PaidOutWithoutDebiCheck)
+                return Note(l.TenantId, "Loan", NotificationTone.Attention,
+                    $"Loan {l.LoanNumber}{who} paid out WITHOUT an approved DebiCheck - R {l.Principal:N2}",
+                    $"Manager exception: {l.PayOutExceptionReason}", $"/Loans/Details/{l.Id}", l.ClientId);
             return Note(l.TenantId, "Loan", tone, title, null, $"/Loans/Details/{l.Id}", l.ClientId);
         }
         return null;

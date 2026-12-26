@@ -15,6 +15,7 @@
     var pendingDebiCheck = (DebiCheckMandate?)ViewBag.PendingDebiCheck;
     var signedEMandate = Model.Mandate is { MandateType: MandateType.NetcashEMandate, Status: MandateStatus.Authenticated };
     var byDebiCheck = Model.Mandate is { Status: MandateStatus.Authenticated } && Model.Mandate.MandateType != MandateType.NetcashEMandate;
+    var payOutProblem = (string?)ViewBag.PayOutProblem;
 
     string Who(string? id) => id is not null && names.TryGetValue(id, out var n) ? n : "unknown";
     string Pct(decimal f, int dp = 2) => (f * 100m).ToString("N" + dp) + "%";
@@ -244,14 +245,51 @@ else if (Model.Status == LoanStatus.Approved)
                 </form>
                 <a asp-controller="EMandates" asp-action="Setup" class="small">eMandate setup</a>
             }
-            @if (canDecide)
+            @if (canDecide && payOutProblem is null)
             {
                 <form asp-action="Disburse" asp-route-id="@Model.Id" method="post" style="display:inline">
                     @Html.AntiForgeryToken()
                     <button type="submit" class="btn btn-navy">Mark as disbursed</button>
                 </form>
             }
+            else if (canDecide)
+            {
+                <button type="button" class="btn btn-navy" disabled title="@payOutProblem">Mark as disbursed</button>
+            }
         </div>
+        @if (payOutProblem is not null)
+        {
+            <div class="card-body" id="pay-out-blocked">
+                <div class="alert alert-warn mb-0"><strong>Pay-out is blocked.</strong> @payOutProblem</div>
+                @if (canDecide)
+                {
+                    <details style="margin-top:10px;">
+                        <summary class="small">Pay out anyway, as a manager's exception</summary>
+                        <div class="alert alert-error" style="margin-top:8px;">
+                            <strong>Warning: high risk.</strong> The client's bank has not approved a DebiCheck for this loan.
+                            Once the money is paid out, nothing makes the client approve it, and the instalments may never be collected.
+                            Your name, the time and your reason are recorded on the loan and in the notifications.
+                        </div>
+                        <form asp-action="Disburse" asp-route-id="@Model.Id" method="post"
+                              onsubmit="return confirm('Pay out @Model.LoanNumber WITHOUT an approved DebiCheck? This is recorded as a manager exception.');">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="payOutException" value="true" />
+                            <div class="field">
+                                <label for="exceptionReason">Reason for the exception (at least @AMPay.Web.Services.MandateGate.MinExceptionReasonLength characters)</label>
+                                <textarea id="exceptionReason" name="exceptionReason" rows="2" maxlength="500" required
+                                          minlength="@AMPay.Web.Services.MandateGate.MinExceptionReasonLength"
+                                          placeholder="For example: client pays by EFT from their salary account; approved by the credit manager."></textarea>
+                            </div>
+                            <label class="small" style="display:block;margin:8px 0;">
+                                <input type="checkbox" name="acceptRisk" value="true" required />
+                                I understand the risk and accept responsibility for paying out without an approved DebiCheck.
+                            </label>
+                            <button type="submit" class="btn btn-danger">Pay out without DebiCheck</button>
+                        </form>
+                    </details>
+                }
+            </div>
+        }
     </div>
 }
 else if (Model.Status is LoanStatus.Declined)
@@ -263,6 +301,15 @@ else if (Model.Status is LoanStatus.Declined)
 }
 else if (Model.Status is LoanStatus.Disbursed)
 {
+    @if (Model.PaidOutWithoutDebiCheck)
+    {
+        <div class="alert @(byDebiCheck ? "alert-info" : "alert-warn")" id="pay-out-exception">
+            <strong>Paid out without an approved DebiCheck</strong> (manager exception by @Who(Model.DisbursedByUserId)
+            on @Model.DisbursedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm")). Reason: <em>@Model.PayOutExceptionReason</em>
+            @if (byDebiCheck) { <text>The DebiCheck has since been approved.</text> }
+            else { <text><br />Get the DebiCheck approved as soon as possible: until then nothing guarantees the instalments can be collected.</text> }
+        </div>
+    }
     <div class="alert alert-success">
         Disbursed on @Model.DisbursedUtc?.ToLocalTime().ToString("dd MMM yyyy").
         @if (!hasLiveMandate)

@@ -1470,6 +1470,9 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("DisbursedByUserId")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime?>("DisbursedUtc")
                         .HasColumnType("datetime2");
 
@@ -1521,6 +1524,12 @@ namespace AMPay.Infrastructure.Data.Migrations
 
                     b.Property<int>("NumberOfInstalments")
                         .HasColumnType("int");
+
+                    b.Property<bool>("PaidOutWithoutDebiCheck")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PayOutExceptionReason")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<decimal>("Principal")
                         .HasPrecision(18, 2)

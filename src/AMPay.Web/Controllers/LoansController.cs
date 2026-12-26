@@ -343,7 +343,13 @@ public class LoansController : Controller
                 .ToListAsync()
             : new List<PayNowTransaction>();
 
-        var userIds = new[] { loan.CreatedByUserId, loan.DecidedByUserId }
+        ViewBag.PayOutProblem = loan.Status == LoanStatus.Approved
+            ? AMPay.Web.Services.MandateGate.PayOutProblem(loan.Mandate,
+                loan.Mandate is { MandateType: MandateType.NetcashEMandate } m0
+                    ? await AMPay.Web.Services.MandateGate.PendingDebiCheckAsync(_db, loan.TenantId, m0.AccountReference) : null)
+            : null;
+
+        var userIds = new[] { loan.CreatedByUserId, loan.DecidedByUserId, loan.DisbursedByUserId }
             .Concat(loan.Assessments.Select(a => a.OverriddenByUserId))
             .Where(x => !string.IsNullOrEmpty(x))
             .Distinct()
@@ -528,7 +534,8 @@ public class LoansController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Policy = AppPolicies.CanApproveCredit)]
-    public async Task<IActionResult> Disburse(Guid id)
+    public async Task<IActionResult> Disburse(Guid id, bool payOutException = false, string? exceptionReason = null,
+        bool acceptRisk = false)
     {
         var loan = await LoadForDecisionAsync(id);
         if (loan is null) return NotFound();
@@ -542,8 +549,28 @@ public class LoansController : Controller
             return Refuse(id, "The client has not signed the credit agreement yet. Issue the contract, send it, and " +
                               "pay out only once it shows as signed.");
 
+        // The client's bank approves the DebiCheck before the money moves. Anything else is a
+        // manager's exception: a reason, an acknowledged warning, and a record of who and why.
+        var current = loan.MandateId is null ? null
+            : await _db.Mandates.AsNoTracking().FirstOrDefaultAsync(m => m.Id == loan.MandateId);
+        var pending = current is { MandateType: MandateType.NetcashEMandate }
+            ? await AMPay.Web.Services.MandateGate.PendingDebiCheckAsync(_db, loan.TenantId, current.AccountReference) : null;
+        var payOutProblem = AMPay.Web.Services.MandateGate.PayOutProblem(current, pending);
+        if (payOutProblem is not null)
+        {
+            if (!payOutException)
+                return Refuse(id, payOutProblem + " A manager can still pay out as an exception, with a reason.");
+            var exceptionProblem = AMPay.Web.Services.MandateGate.ExceptionProblem(exceptionReason, acceptRisk);
+            if (exceptionProblem is not null)
+                return Refuse(id, exceptionProblem);
+
+            loan.PaidOutWithoutDebiCheck = true;
+            loan.PayOutExceptionReason = exceptionReason!.Trim();
+        }
+
         loan.Status = LoanStatus.Disbursed;
         loan.DisbursedUtc = DateTime.UtcNow;
+        loan.DisbursedByUserId = _users.GetUserId(User);
 
         var client = await _db.Clients.FirstAsync(c => c.Id == loan.ClientId);
         if (client.Status == ClientStatus.Onboarded)
@@ -554,13 +581,20 @@ public class LoansController : Controller
 
         await _db.SaveChangesAsync();
 
-        _log.LogInformation("Loan {LoanNumber} disbursed; client {ClientNumber} is active.",
-            loan.LoanNumber, client.ClientNumber);
-
-        TempData["Success"] = loan.MandateId is null
-            ? $"Loan {loan.LoanNumber} marked as disbursed. No DebiCheck mandate is linked yet - " +
-              "originate one so the instalments can be collected."
-            : $"Loan {loan.LoanNumber} marked as disbursed.";
+        if (loan.PaidOutWithoutDebiCheck)
+        {
+            _log.LogWarning("Loan {LoanNumber} paid out WITHOUT an approved DebiCheck by user {UserId} (manager exception).",
+                loan.LoanNumber, loan.DisbursedByUserId);
+            TempData["Warning"] = $"Loan {loan.LoanNumber} marked as disbursed WITHOUT an approved DebiCheck. " +
+                                  "The exception and your reason are recorded on the loan. Get the DebiCheck approved as soon as possible: " +
+                                  "until then nothing guarantees the instalments can be collected.";
+        }
+        else
+        {
+            _log.LogInformation("Loan {LoanNumber} disbursed; client {ClientNumber} is active.",
+                loan.LoanNumber, client.ClientNumber);
+            TempData["Success"] = $"Loan {loan.LoanNumber} marked as disbursed. It collects by the approved DebiCheck.";
+        }
 
         return RedirectToAction(nameof(Details), new { id });
     }

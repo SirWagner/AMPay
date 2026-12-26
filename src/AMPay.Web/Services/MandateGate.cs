@@ -49,6 +49,42 @@ public record MandateGate(Guid LoanId, string LoanNumber, bool QuoteAccepted, bo
         return gates;
     }
 
+    /// <summary>A DebiCheck mandate the client's bank has approved: the only thing that lets a loan pay out normally.</summary>
+    public static bool IsApprovedDebiCheck(DebiCheckMandate? m) =>
+        m is { Status: MandateStatus.Authenticated } && m.MandateType != MandateType.NetcashEMandate;
+
+    /// <summary>
+    /// Why the loan cannot be paid out yet without a manager's exception, or null when it can.
+    /// The money only moves once the client's bank has approved the DebiCheck: after pay-out
+    /// nothing makes the client approve it.
+    /// </summary>
+    public static string? PayOutProblem(DebiCheckMandate? current, DebiCheckMandate? pendingDebiCheck)
+    {
+        if (IsApprovedDebiCheck(current)) return null;
+        if (pendingDebiCheck is not null)
+            return "The DebiCheck is waiting at the client's bank. Pay out once the client has approved it in their banking app.";
+        if (current is { MandateType: MandateType.NetcashEMandate, Status: MandateStatus.Authenticated })
+            return "The eMandate is signed, but no DebiCheck has been approved yet. Request DebiCheck and pay out once the client's bank approves it.";
+        if (IsUnsignedEMandate(current))
+            return "The client has not signed the eMandate yet, and no DebiCheck has been approved.";
+        return "No approved DebiCheck on this loan. Send the eMandate, then request DebiCheck; pay out once the client's bank approves it.";
+    }
+
+    public const int MinExceptionReasonLength = 10;
+    public const int MaxExceptionReasonLength = 500;
+
+    /// <summary>Why a manager's pay-out exception is refused, or null when it is complete.</summary>
+    public static string? ExceptionProblem(string? reason, bool acknowledged)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < MinExceptionReasonLength)
+            return $"Paying out without an approved DebiCheck needs a reason of at least {MinExceptionReasonLength} characters.";
+        if (reason.Trim().Length > MaxExceptionReasonLength)
+            return $"Keep the reason under {MaxExceptionReasonLength} characters.";
+        if (!acknowledged)
+            return "Tick the box to confirm you accept the risk of paying out without an approved DebiCheck.";
+        return null;
+    }
+
     /// <summary>An eMandate the client has not answered: it may be sent again.</summary>
     public static bool IsUnsignedEMandate(DebiCheckMandate? m) =>
         m is { MandateType: MandateType.NetcashEMandate, Status: MandateStatus.AwaitingDebtorAuthentication };

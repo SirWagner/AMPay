@@ -129,6 +129,14 @@ public class Loan
     public string? DecisionNotes { get; set; }
 
     public DateTime? DisbursedUtc { get; set; }
+    public string? DisbursedByUserId { get; set; }
+
+    /// <summary>
+    /// Paid out before the client's bank approved a DebiCheck mandate: an exception a manager
+    /// accepted, with <see cref="PayOutExceptionReason"/> saying why.
+    /// </summary>
+    public bool PaidOutWithoutDebiCheck { get; set; }
+    public string? PayOutExceptionReason { get; set; }
 
     /// <summary>When the lender stopped expecting the balance back. Set with <see cref="LoanStatus.WrittenOff"/>.</summary>
     public DateTime? WrittenOffUtc { get; set; }
