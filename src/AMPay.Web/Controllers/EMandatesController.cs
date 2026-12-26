@@ -183,20 +183,26 @@ public class EMandatesController : Controller
     public IActionResult Setup()
     {
         ViewData["Title"] = "eMandate setup";
-        var secret = _config[LiveNetcashPayNowService.SecretSetting];
+        var secret = _config[PostbackSecretSetting] is { Length: > 0 } own ? own : _config[LiveNetcashPayNowService.SecretSetting];
         ViewBag.Url = string.IsNullOrEmpty(secret) ? null : $"{Request.Scheme}://{Request.Host}/webhooks/netcash/emandate/{secret}";
         return View();
     }
 
     /// <summary>Netcash's eMandate postback: a form POST once the account holder has signed or declined.</summary>
+    public const string PostbackSecretSetting = "Netcash:EMandatePostbackSecret";
+
     [HttpPost("/webhooks/netcash/emandate/{secret}")]
     [AllowAnonymous]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Postback(string secret)
     {
-        var expected = _config[LiveNetcashPayNowService.SecretSetting];
-        if (string.IsNullOrEmpty(expected) || !CryptographicOperations.FixedTimeEquals(
-                SHA256.HashData(Encoding.UTF8.GetBytes(secret)), SHA256.HashData(Encoding.UTF8.GetBytes(expected))))
+        // The eMandate postback may have its own secret (the address already saved in Netcash);
+        // the Pay Now callback secret is accepted too.
+        static bool Same(string a, string b) => CryptographicOperations.FixedTimeEquals(
+            SHA256.HashData(Encoding.UTF8.GetBytes(a)), SHA256.HashData(Encoding.UTF8.GetBytes(b)));
+        var accepted = new[] { _config[PostbackSecretSetting], _config[LiveNetcashPayNowService.SecretSetting] }
+            .Where(e => !string.IsNullOrEmpty(e)).ToList();
+        if (accepted.Count == 0 || !accepted.Any(e => Same(secret, e!)))
         {
             _log.LogWarning("eMandate postback refused: the secret in the address is wrong.");
             return NotFound();
