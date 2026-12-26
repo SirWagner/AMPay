@@ -8,7 +8,8 @@
         var done = Model.CompletedSteps.Contains(step);
         var isCurrent = string.Equals(action, current, StringComparison.OrdinalIgnoreCase)
                         || (current == "General" && step == OnboardingStep.General)
-                        || (current == "Edit" && step == OnboardingStep.General);
+                        || (current == "Edit" && step == OnboardingStep.General)
+                        || (step == OnboardingStep.Documents && ViewContext.RouteData.Values["controller"]?.ToString() == "Documents");
 
         var built = step <= OnboardingStep.OtherDetails || step is OnboardingStep.CreditCheck or OnboardingStep.Photo
             or OnboardingStep.Summary or OnboardingStep.Notes or OnboardingStep.GoodToGo or OnboardingStep.References;
