@@ -43,7 +43,11 @@ public static class DependencyInjection
         // Screening before the credit check. Home Affairs has no provider yet, so the stub answers
         // (and says so). The AI statement assessment goes live when StatementAnalysis:ApiKey is set.
         services.AddScoped<ScreeningService>();
-        services.AddScoped<ILifeStatusVerifier, StubLifeStatusVerifier>();
+        // Home Affairs: Experian Realtime ID Verification once Experian:IdVerificationLive is on, else the stub.
+        services.AddScoped<ILifeStatusVerifier>(sp =>
+            sp.GetRequiredService<IOptions<AMPay.Infrastructure.Experian.ExperianOptions>>().Value.IsIdVerificationConfigured
+                ? ActivatorUtilities.CreateInstance<AMPay.Infrastructure.Experian.ExperianIdVerificationClient>(sp)
+                : ActivatorUtilities.CreateInstance<StubLifeStatusVerifier>(sp));
         services.Configure<StatementAnalysisOptions>(configuration.GetSection(StatementAnalysisOptions.SectionName));
         var statements = configuration.GetSection(StatementAnalysisOptions.SectionName).Get<StatementAnalysisOptions>()
                          ?? new StatementAnalysisOptions();

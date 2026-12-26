@@ -37,6 +37,17 @@ public class ExperianOptions
     public int TimeoutSeconds { get; set; } = 90;
 
     public bool IsConfigured => Live && Username.Length > 0 && Password.Length > 0;
+
+    /// <summary>Home Affairs ID verification through Experian: its own switch, as every call is billed.</summary>
+    public bool IdVerificationLive { get; set; }
+
+    /// <summary>Realtime ID Verification REST. UAT answers from an emulator.</summary>
+    public string IdVerificationUrl { get; set; } = "https://apis-uat.experian.co.za:9443/IDVService/RequestIDVInfo";
+
+    /// <summary>When Home Affairs is offline, answer from Experian's stored copy. Off: the check then waits for Home Affairs.</summary>
+    public bool IdVerificationAllowCache { get; set; }
+
+    public bool IsIdVerificationConfigured => IdVerificationLive && Username.Length > 0 && Password.Length > 0;
 }
 
 /// <summary>
