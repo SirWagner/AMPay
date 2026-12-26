@@ -45,6 +45,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
     public DbSet<LoanContract> LoanContracts => Set<LoanContract>();
     public DbSet<LoanWording> LoanWordings => Set<LoanWording>();
     public DbSet<CreditQuote> CreditQuotes => Set<CreditQuote>();
+    public DbSet<SettlementQuote> SettlementQuotes => Set<SettlementQuote>();
     public DbSet<OutboundMessage> OutboundMessages => Set<OutboundMessage>();
 
     public DbSet<DebiCheckMandate> Mandates => Set<DebiCheckMandate>();
@@ -68,6 +69,27 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
         b.Entity<DebiCheckMandate>().Property(x => x.SigningUrl).HasMaxLength(500);
         b.Entity<DebiCheckMandate>().Property(x => x.SignedPdfUrl).HasMaxLength(500);
         b.Entity<LoanContract>().Ignore(x => x.IsOpen);
+        b.Entity<SettlementQuote>(e =>
+        {
+            e.Property(x => x.Reference).HasMaxLength(40).IsRequired();
+            e.Property(x => x.RequestedByUserId).HasMaxLength(450);
+            e.Property(x => x.DeliveryChannel).HasMaxLength(20);
+            e.Property(x => x.Recipient).HasMaxLength(256);
+            e.Property(x => x.AccessTokenHash).HasMaxLength(64);
+            e.Property(x => x.AcceptedName).HasMaxLength(200);
+            e.Property(x => x.AcceptedIp).HasMaxLength(64);
+            e.Property(x => x.AcceptedUserAgent).HasMaxLength(400);
+            e.Property(x => x.CancelledReason).HasMaxLength(500);
+            e.Property(x => x.AnnualInterestRate).HasPrecision(9, 4);
+
+            e.HasIndex(x => x.Reference).IsUnique();
+            e.HasIndex(x => new { x.LoanId, x.Issue }).IsUnique();
+            e.HasIndex(x => x.AccessTokenHash).IsUnique().HasFilter("[AccessTokenHash] IS NOT NULL");
+            e.HasIndex(x => x.PayNowTransactionId);
+
+            e.HasOne(x => x.Loan).WithMany().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         b.Entity<CreditQuote>().Ignore(x => x.IsOpen);
 
         b.Entity<CreditQuote>(e =>

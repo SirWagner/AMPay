@@ -25,10 +25,16 @@ public class ClientPortalPublisher
     private readonly IMessageSender _messages;
     private readonly ILogger<ClientPortalPublisher> _log;
     private readonly AMPay.Infrastructure.Contracts.ContractService? _contracts;
+    private readonly string? _settleSecret;
+    private readonly string? _publicBaseUrl;
 
     public ClientPortalPublisher(AppDbContext db, IPortalApi portal, IMessageSender messages, ILogger<ClientPortalPublisher> log,
-        AMPay.Infrastructure.Contracts.ContractService? contracts = null)
+        AMPay.Infrastructure.Contracts.ContractService? contracts = null,
+        Microsoft.Extensions.Options.IOptions<PortalOptions>? portalOptions = null,
+        Microsoft.Extensions.Options.IOptions<MessagingOptions>? messaging = null)
     {
+        _settleSecret = portalOptions?.Value.ApiKey;
+        _publicBaseUrl = messaging?.Value.PublicBaseUrl;
         _db = db;
         _portal = portal;
         _messages = messages;
@@ -94,7 +100,17 @@ public class ClientPortalPublisher
                 "Sign your debit order mandate", m.SigningUrl!, null))
             .ToListAsync(ct));
 
-        return ClientStatementBuilder.Build(client, loans, Sast.DateOf(now), now, documents, pending);
+        var built = ClientStatementBuilder.Build(client, loans, Sast.DateOf(now), now, documents, pending);
+        if (string.IsNullOrWhiteSpace(_settleSecret) || string.IsNullOrWhiteSpace(_publicBaseUrl)) return built;
+
+        // A "Settle this loan" button for every loan being collected: the link issues the statement at once.
+        var collecting = loans.Where(l => l.Status == LoanStatus.Disbursed).ToDictionary(l => l.LoanNumber, l => l.Id);
+        return built with
+        {
+            Loans = built.Loans.Select(pl => collecting.TryGetValue(pl.LoanNumber, out var id)
+                ? pl with { SettlementUrl = $"{_publicBaseUrl.TrimEnd('/')}/settle/{Controllers.SettlementLinkController.KeyFor(_settleSecret, id)}" }
+                : pl).ToList()
+        };
     }
 
     /// <summary>

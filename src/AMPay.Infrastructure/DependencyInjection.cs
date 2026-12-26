@@ -77,6 +77,7 @@ public static class DependencyInjection
         services.AddSingleton<IContractRenderer, MigraDocContractRenderer>();
         services.AddScoped<ContractService>();
         services.AddScoped<QuoteService>();
+        services.AddScoped<SettlementService>();
 
         services.AddSingleton<INetcashSecretStore, ConfigurationSecretStore>();
 

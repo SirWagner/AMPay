@@ -387,6 +387,8 @@ public class LoansController : Controller
         ViewBag.DebiCheckProblem = await AMPay.Web.Services.MandateGate.DebiCheckProblemAsync(_db, loan);
         ViewBag.PendingDebiCheck = loan.Mandate is { MandateType: MandateType.NetcashEMandate } em
             ? await AMPay.Web.Services.MandateGate.PendingDebiCheckAsync(_db, loan.TenantId, em.AccountReference) : null;
+        ViewBag.Settlements = await _db.SettlementQuotes.AsNoTracking()
+            .Where(q => q.LoanId == loan.Id).OrderByDescending(q => q.Issue).ToListAsync();
         ViewBag.Contracts = new LoanContractsPanel
         {
             LoanId = loan.Id,

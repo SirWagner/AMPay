@@ -104,6 +104,10 @@
             <li><a href="/a/@l.PublicCode/account/loan/@loan.LoanNumber/statement"><span class="loan-head"><span><strong>Full statement of account</strong><br /><span class="small muted">Every instalment and payment since the start</span></span><span class="pill pill-todo">Open</span></span></a></li>
             <li><a href="/a/@l.PublicCode/account/loan/@loan.LoanNumber/statement?from=@thisMonth.AddMonths(-1).ToString("yyyy-MM-dd")&to=@thisMonth.AddDays(-1).ToString("yyyy-MM-dd")"><span class="loan-head"><span><strong>Last month's statement</strong><br /><span class="small muted">@thisMonth.AddMonths(-1).ToString("MMMM yyyy")</span></span><span class="pill pill-todo">Open</span></span></a></li>
         }
+        @if (loan.SettlementUrl is not null)
+        {
+            <li><a href="@loan.SettlementUrl" rel="noopener"><span class="loan-head"><span><strong>Settle this loan</strong><br /><span class="small muted">Get your settlement statement now, free - the exact amount to close the loan, and pay online</span></span><span class="pill pill-todo">Settle</span></span></a></li>
+        }
         @if (loan.Status == "Paid up")
         {
             <li><a href="/a/@l.PublicCode/account/loan/@loan.LoanNumber/paid-up"><span class="loan-head"><span><strong>Paid-up letter</strong><br /><span class="small muted">Confirms the loan is paid in full</span></span><span class="pill pill-done">Open</span></span></a></li>

@@ -80,7 +80,9 @@ public record PortalLoanStatement(
     decimal? WrittenOffAmount,
     PortalMandateSummary? DebitOrder,
     IReadOnlyList<PortalInstalment> Schedule,
-    IReadOnlyList<PortalPayment> Payments);
+    IReadOnlyList<PortalPayment> Payments,
+    /// <summary>The client's own link to get a settlement statement, while the loan is being collected.</summary>
+    string? SettlementUrl = null);
 
 public record PortalInstalment(
     int Number,
