@@ -41,6 +41,14 @@
     </div>
 </div>
 
+@{ var wizard = ViewBag.Wizard as AMPay.Web.Models.WizardContext; }
+@if (wizard is not null)
+{
+    @Html.Raw("<div class='wizard'>")
+    <partial name="_WizardNav" model="wizard" />
+    @Html.Raw("<div>")
+}
+
 @if (Model.Outstanding.Count > 0)
 {
     <div class="alert alert-info">
@@ -251,6 +259,11 @@ else if (Model.ClientStatus == ClientStatus.PendingVerification)
         </div>
     }
 </div>
+
+@if (wizard is not null)
+{
+    @Html.Raw("</div></div>")
+}
 
 @if (Model.CanOpenClientFile && Model.AffordabilityCaptured)
 {

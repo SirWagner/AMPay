@@ -1477,6 +1477,12 @@ public partial class ClientsController : Controller
 
     private async Task PopulateWizardAsync(Guid clientId, OnboardingStep? step = null)
     {
+        if (await BuildWizardAsync(_db, _screening, clientId, step) is { } wizard) ViewBag.Wizard = wizard;
+    }
+
+    /// <summary>The onboarding side menu for one client: which steps are done. Shared with the Documents page.</summary>
+    internal static async Task<WizardContext?> BuildWizardAsync(AppDbContext _db, ScreeningService _screening, Guid clientId, OnboardingStep? step = null)
+    {
         var client = await _db.Clients
             .AsNoTracking()
             .Include(c => c.Employment)
@@ -1487,7 +1493,7 @@ public partial class ClientsController : Controller
             .Include(c => c.Documents)
             .FirstOrDefaultAsync(c => c.Id == clientId);
 
-        if (client is null) return;
+        if (client is null) return null;
 
         var done = new HashSet<OnboardingStep> { OnboardingStep.General };
         if (client.Employment is not null) done.Add(OnboardingStep.Employment);
@@ -1510,7 +1516,7 @@ public partial class ClientsController : Controller
                 d.DocumentType == t && d.ReviewStatus == DocumentReviewStatus.Approved)))
             done.Add(OnboardingStep.Documents);
 
-        ViewBag.Wizard = new WizardContext
+        return new WizardContext
         {
             ClientId = client.Id,
             ClientNumber = client.ClientNumber,
