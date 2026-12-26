@@ -79,8 +79,9 @@ public class QuoteService
             .FirstOrDefaultAsync(l => l.Id == loanId, ct)
             ?? throw new ContractException("The loan was not found.");
 
-        if (loan.Status != LoanStatus.Approved)
-            throw new ContractException("A quote can be issued only for an approved loan that has not been paid out.");
+        // A loan paid out before its paperwork was signed may still get it: the debit order waits for it.
+        if (loan.Status is not (LoanStatus.Approved or LoanStatus.Disbursed))
+            throw new ContractException("A quote can be issued only for an approved or paid-out loan.");
 
         var ncr = await _db.Tenants.Where(t => t.Id == loan.TenantId).Select(t => t.NcrNumber).FirstAsync(ct);
         if (string.IsNullOrWhiteSpace(ncr))

@@ -6,7 +6,7 @@
     var history = Model.Quotes.Where(q => current is null || q.Id != current.Id).ToList();
     var link = TempData["QuoteLink"] as string;
     var snapshot = current is null ? null : QuoteService.ReadSnapshot(current);
-    var canIssue = Model.CanCapture && Model.LoanStatus == LoanStatus.Approved && !Model.AgreementSigned;
+    var canIssue = Model.CanCapture && Model.LoanStatus is LoanStatus.Approved or LoanStatus.Disbursed && !Model.AgreementSigned;
     var consents = QuoteService.Consents(Model.Lender);
 
     (string Css, string Label) Badge(QuoteStatus s) => s switch
