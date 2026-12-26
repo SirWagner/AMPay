@@ -1501,7 +1501,8 @@ public partial class ClientsController : Controller
         if (client.BankAccounts.Count > 0) done.Add(OnboardingStep.Banking);
         if (client.Addresses.Count > 0) done.Add(OnboardingStep.Address);
         if (client.OtherDetails is not null) done.Add(OnboardingStep.OtherDetails);
-        if (await _db.ClientPhotos.AnyAsync(p => p.ClientId == clientId)) done.Add(OnboardingStep.Photo);
+        var photoTaken = await _db.ClientPhotos.Where(p => p.ClientId == clientId).Select(p => (DateTime?)p.CapturedUtc).FirstOrDefaultAsync();
+        if (photoTaken is not null) done.Add(OnboardingStep.Photo);
         if (await _db.ClientCreditEnquiries.AnyAsync(e => e.ClientId == clientId && e.Status == CreditEnquiryStatus.ReportReceived))
             done.Add(OnboardingStep.CreditCheck);
         if (await _db.ClientBudgets.AnyAsync(b => b.ClientId == clientId && b.Amount > 0 && b.Kind != BudgetLineKind.PayslipDeduction))
@@ -1524,6 +1525,7 @@ public partial class ClientsController : Controller
             CurrentStep = step ?? OnboardingStep.General,
             CompletedSteps = done,
             Status = client.Status,
+            PhotoTicks = photoTaken?.Ticks,
             CanRaiseLoan = ClientStatusInfo.CanBorrow(client.Status)
                 && client.Documents.Any(d => d.DocumentType == DocumentType.IdDocument && d.ReviewStatus == DocumentReviewStatus.Approved)
                 && client.Documents.Any(d => d.DocumentType == DocumentType.Payslip && d.ReviewStatus == DocumentReviewStatus.Approved)

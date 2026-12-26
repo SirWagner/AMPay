@@ -20,7 +20,7 @@
 
 <div class="page-head row-between">
     <div>
-        <h1>@if (Model.CanOpenClientFile) { <a class="title-link" asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" title="Back to the client page">@Model.ClientName</a> } else { @Model.ClientName }</h1>
+        @if (ViewBag.Wizard is AMPay.Web.Models.WizardContext titleWizard) { <partial name="_ClientTitle" model="titleWizard" /> } else { <h1>@Model.ClientName</h1> }
         <p class="lede">
             Client <span class="mono">@Model.ClientNumber</span> &middot;
             <partial name="_ClientStatus" model="Model.ClientStatus" />

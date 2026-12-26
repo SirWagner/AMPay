@@ -171,6 +171,9 @@ public class WizardContext
     public HashSet<OnboardingStep> CompletedSteps { get; set; } = new();
     public ClientStatus Status { get; set; }
 
+    /// <summary>When the photo was taken (cache key), or null when there is none.</summary>
+    public long? PhotoTicks { get; set; }
+
     /// <summary>Same rule as the client page: may borrow, with the ID document and payslip accepted.</summary>
     public bool CanRaiseLoan { get; set; }
 }

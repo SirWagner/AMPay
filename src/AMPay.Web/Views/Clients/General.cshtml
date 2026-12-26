@@ -16,7 +16,8 @@
         }
         else
         {
-            <h1><a class="title-link" asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" title="Back to the client page">@Model.FirstName @Model.Surname</a></h1>
+            @if (wizard is not null) { <partial name="_ClientTitle" model="wizard" /> }
+            else { <h1>@Model.FirstName @Model.Surname</h1> }
         }
         <p class="lede">
             @OnboardingSteps.Caption(OnboardingStep.General) &mdash; general details. Everything the DebiCheck mandate needs about who

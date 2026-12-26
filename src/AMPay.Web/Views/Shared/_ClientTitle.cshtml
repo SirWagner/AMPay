@@ -1,0 +1,19 @@
+@model AMPay.Web.Models.WizardContext
+@* The client's photo, then their name: both lead back to the client page. Used on every onboarding step. *@
+@{
+    var initials = string.Concat(Model.ClientName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[..1]));
+}
+<div class="client-head">
+    <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId"
+       class="client-avatar small @(Model.PhotoTicks is null ? "empty" : "")" title="Back to the client page">
+        @if (Model.PhotoTicks is { } ticks)
+        {
+            <img src="@Url.Action("PhotoImage", "Clients", new { id = Model.ClientId, v = ticks })" alt="Photograph of @Model.ClientName" />
+        }
+        else
+        {
+            <span aria-hidden="true">@initials</span>
+        }
+    </a>
+    <h1><a class="title-link" asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" title="Back to the client page">@Model.ClientName</a></h1>
+</div>

@@ -1581,3 +1581,5 @@ a.badge:hover { filter: brightness(.96); text-decoration: none; }
 /* A client name in a page heading that leads back to the client page. */
 .title-link { color: inherit; text-decoration: none; }
 .title-link:hover { text-decoration: underline; }
+.client-avatar.small { width: 44px; height: 44px; font-size: .85rem; border-width: 1px; }
+.client-head h1 { margin: 0; }
