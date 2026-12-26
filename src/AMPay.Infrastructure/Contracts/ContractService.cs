@@ -400,6 +400,9 @@ public class ContractService
     {
         if (!contract.IsOpen) throw new ContractException("This agreement can no longer be signed.");
         EnsureWordingMaySign(contract);
+        // The quote comes first: the agreement is signed together with it, never before it.
+        if (!await _db.CreditQuotes.AnyAsync(q => q.LoanId == contract.LoanId && q.Status == QuoteStatus.Accepted, ct))
+            throw new ContractException("Accept the quote first: open the quote link in your email, where you accept the quote and sign this agreement in one step.");
         if (!accepted) throw new ContractException("Tick the box to confirm you have read and accept the agreement.");
         if (string.IsNullOrWhiteSpace(typedName)) throw new ContractException("Type your full name as your signature.");
 

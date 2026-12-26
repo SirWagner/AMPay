@@ -169,6 +169,16 @@ public class QuoteLinkController : Controller
         {
             if (quote.Status != QuoteStatus.Accepted) throw new ContractException("Accept the quote first.");
 
+            // Already signed (for example from the agreement link): nothing left to do but download it.
+            var signed = await _db.LoanContracts.AsNoTracking()
+                .Where(c => c.LoanId == quote.LoanId && c.Status == ContractStatus.Signed)
+                .Select(c => c.Reference).FirstOrDefaultAsync();
+            if (signed is not null)
+            {
+                TempData["QuoteNotice"] = (accepted ?? "") + $" Your credit agreement {signed} is already signed - download your copy below.";
+                return Back(token);
+            }
+
             var contractId = await _db.LoanContracts.AsNoTracking()
                 .Where(c => c.LoanId == quote.LoanId && c.Status != ContractStatus.Voided && c.Status != ContractStatus.Signed)
                 .OrderByDescending(c => c.CreatedUtc).Select(c => (Guid?)c.Id).FirstOrDefaultAsync();
