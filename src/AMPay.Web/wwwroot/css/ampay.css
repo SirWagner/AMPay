@@ -1577,3 +1577,7 @@ a.badge:hover { filter: brightness(.96); text-decoration: none; }
 .account-pop a:hover, .account-pop button:hover { background: #f1f4f9; }
 .account-pop form { margin: 0; }
 @media (max-width: 640px) { .account-name { display: none; } }
+
+/* A client name in a page heading that leads back to the client page. */
+.title-link { color: inherit; text-decoration: none; }
+.title-link:hover { text-decoration: underline; }

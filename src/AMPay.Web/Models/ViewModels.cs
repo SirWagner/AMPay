@@ -169,6 +169,10 @@ public class WizardContext
     public string ClientName { get; set; } = "";
     public OnboardingStep CurrentStep { get; set; }
     public HashSet<OnboardingStep> CompletedSteps { get; set; } = new();
+    public ClientStatus Status { get; set; }
+
+    /// <summary>Same rule as the client page: may borrow, with the ID document and payslip accepted.</summary>
+    public bool CanRaiseLoan { get; set; }
 }
 
 public class GeneralStepModel

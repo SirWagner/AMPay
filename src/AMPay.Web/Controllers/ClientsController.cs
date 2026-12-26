@@ -1522,7 +1522,11 @@ public partial class ClientsController : Controller
             ClientNumber = client.ClientNumber,
             ClientName = $"{client.FirstName} {client.Surname}".Trim(),
             CurrentStep = step ?? OnboardingStep.General,
-            CompletedSteps = done
+            CompletedSteps = done,
+            Status = client.Status,
+            CanRaiseLoan = ClientStatusInfo.CanBorrow(client.Status)
+                && client.Documents.Any(d => d.DocumentType == DocumentType.IdDocument && d.ReviewStatus == DocumentReviewStatus.Approved)
+                && client.Documents.Any(d => d.DocumentType == DocumentType.Payslip && d.ReviewStatus == DocumentReviewStatus.Approved)
         };
     }
 

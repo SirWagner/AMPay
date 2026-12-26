@@ -5,7 +5,7 @@
 }
 
 <div class="page-head">
-    <h1>@wizard.ClientName</h1>
+    <h1><a class="title-link" asp-controller="Clients" asp-action="Details" asp-route-id="@wizard.ClientId" title="Back to the client page">@wizard.ClientName</a></h1>
     <p class="lede">
         @OnboardingSteps.Caption(OnboardingStep.Notes) &mdash; notes. Every call, message and visit, and when to get
         back to the client.
