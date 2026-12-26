@@ -8,7 +8,7 @@
         : null;
 }
 
-<div class="page-head row-between">
+<div class="page-head">
     <div>
         @if (isNew)
         {
@@ -24,27 +24,6 @@
             this person is.
         </p>
     </div>
-    @if (wizard is not null)
-    {
-        <div class="row-actions">
-            @if (wizard.Status is ClientStatus.Draft or ClientStatus.Captured)
-            {
-                <form asp-action="Activate" method="post">
-                    <input type="hidden" name="id" value="@wizard.ClientId" />
-                    <button type="submit" class="btn btn-primary">Complete onboarding</button>
-                </form>
-            }
-            else if (wizard.CanRaiseLoan)
-            {
-                <a asp-controller="Loans" asp-action="Create" asp-route-clientId="@wizard.ClientId" class="btn btn-primary">Raise a loan</a>
-            }
-            else if (ClientStatusInfo.CanBorrow(wizard.Status))
-            {
-                <span class="muted small" title="A loan needs an onboarded client with the ID document and payslip accepted.">Raise a loan: accept the ID and payslip first</span>
-            }
-            <a asp-controller="Clients" asp-action="Details" asp-route-id="@wizard.ClientId" class="btn btn-outline">Client page</a>
-        </div>
-    }
 </div>
 
 <div class="@(wizard is null ? "" : "wizard")">

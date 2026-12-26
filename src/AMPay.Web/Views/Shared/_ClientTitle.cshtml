@@ -1,19 +1,40 @@
 @model AMPay.Web.Models.WizardContext
-@* The client's photo, then their name: both lead back to the client page. Used on every onboarding step. *@
+@* On every onboarding step: the client's photo, then their name (both lead back to the client page),
+   and the same actions throughout - complete onboarding or raise a loan, and the client page. *@
 @{
     var initials = string.Concat(Model.ClientName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[..1]));
 }
-<div class="client-head">
-    <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId"
-       class="client-avatar small @(Model.PhotoTicks is null ? "empty" : "")" title="Back to the client page">
-        @if (Model.PhotoTicks is { } ticks)
+<div class="client-title-row">
+    <div class="client-head">
+        <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId"
+           class="client-avatar small @(Model.PhotoTicks is null ? "empty" : "")" title="Back to the client page">
+            @if (Model.PhotoTicks is { } ticks)
+            {
+                <img src="@Url.Action("PhotoImage", "Clients", new { id = Model.ClientId, v = ticks })" alt="Photograph of @Model.ClientName" />
+            }
+            else
+            {
+                <span aria-hidden="true">@initials</span>
+            }
+        </a>
+        <h1><a class="title-link" asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" title="Back to the client page">@Model.ClientName</a></h1>
+    </div>
+    <div class="row-actions">
+        @if (Model.Status is ClientStatus.Draft or ClientStatus.Captured)
         {
-            <img src="@Url.Action("PhotoImage", "Clients", new { id = Model.ClientId, v = ticks })" alt="Photograph of @Model.ClientName" />
+            <form asp-controller="Clients" asp-action="Activate" method="post">
+                <input type="hidden" name="id" value="@Model.ClientId" />
+                <button type="submit" class="btn btn-primary">Complete onboarding</button>
+            </form>
         }
-        else
+        else if (Model.CanRaiseLoan)
         {
-            <span aria-hidden="true">@initials</span>
+            <a asp-controller="Loans" asp-action="Create" asp-route-clientId="@Model.ClientId" class="btn btn-primary">Raise a loan</a>
         }
-    </a>
-    <h1><a class="title-link" asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" title="Back to the client page">@Model.ClientName</a></h1>
+        else if (ClientStatusInfo.CanBorrow(Model.Status))
+        {
+            <span class="muted small" title="A loan needs the ID document and payslip accepted.">Raise a loan: accept the ID and payslip first</span>
+        }
+        <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" class="btn btn-outline">Client page</a>
+    </div>
 </div>

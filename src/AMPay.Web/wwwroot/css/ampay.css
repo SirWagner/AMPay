@@ -198,6 +198,7 @@ a:hover { text-decoration: underline; }
     display: flex;
     gap: .6rem;
     align-items: center;
+    flex-wrap: wrap;
 }
 
 /* ---------- Stats ---------- */
@@ -1583,3 +1584,4 @@ a.badge:hover { filter: brightness(.96); text-decoration: none; }
 .title-link:hover { text-decoration: underline; }
 .client-avatar.small { width: 44px; height: 44px; font-size: .85rem; border-width: 1px; }
 .client-head h1 { margin: 0; }
+.client-title-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem 1rem; flex-wrap: wrap; margin-bottom: .25rem; }
