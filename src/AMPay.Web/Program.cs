@@ -130,6 +130,13 @@ builder.Services.AddScoped<PricingContext>();
 
 // Money in: payments, Pay Now and debit results, applied to each loan's instalments.
 builder.Services.AddScoped<LoanLedgerService>();
+builder.Services.AddScoped<ClientMessageService>();
+builder.Services.AddScoped<ClientMessagePlanner>();
+
+// Client messages run on a timer only when switched on: every run wakes a paused database. Without
+// it, staff use "Run now" on the Client messages page.
+if (builder.Configuration.GetValue<bool>(ClientMessageDispatcher.Setting))
+    builder.Services.AddHostedService<ClientMessageDispatcher>();
 
 // Each lender's book is written down once a day so the dashboard can compare months. The
 // dashboard does it on first open; the nightly job is opt-in because it wakes a paused database.

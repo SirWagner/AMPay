@@ -47,6 +47,18 @@ public class LoanPricingTests
             MaxTermMonths = maxTerm
         };
 
+    /// <summary>A Long Term package: 2.35% a month (28.2% a year), inside repo + 21%.</summary>
+    private static CreditPackage Long(decimal interest = 0.0235m) => new()
+    {
+        Tier = CreditTier.Gold, Name = "Long Term Loan", MonthlyInterestRate = interest, MonthlyServiceFee = 13.91m,
+        InitiationFeeRate = 0.15m, CreditLifeRate = 0.0045m, MinLoanAmount = 500m, MaxLoanAmount = 100_000m,
+        MinTermMonths = 1, MaxTermMonths = 60, RepoMargin = 0.21m
+    };
+
+    /// <summary>The package the amount and period belong to.</summary>
+    private static CreditPackage For(decimal principal, int term) =>
+        RegulatoryCaps.Statutory.IsShortTerm(principal, term) ? Package() : Long();
+
     // ----------------------------------------------------------------- initiation fee (excl. VAT)
 
     [Fact]
@@ -74,11 +86,11 @@ public class LoanPricingTests
 
     [Fact]
     public void InitiationFee_NeverExceedsTheAbsoluteCeiling() =>
-        Assert.Equal(1_050m, Service().Quote(Request(20_000m, 12), Package()).InitiationFee);
+        Assert.Equal(1_050m, Service().Quote(Request(20_000m, 12), Long()).InitiationFee);
 
     [Theory]
-    [InlineData(500, 165)]
-    [InlineData(1_000, 165)]
+    [InlineData(500, 75)]     // 15% of the principal is the lower limit below R1 300
+    [InlineData(1_000, 150)]
     [InlineData(2_000, 265)]
     [InlineData(9_000, 965)]
     [InlineData(10_000, 1_050)] // 165 + 900 = 1 065, held at the R1 050 ceiling
@@ -86,13 +98,14 @@ public class LoanPricingTests
         Assert.Equal(expected, RegulatoryCaps.Statutory.MaximumInitiationFee(principal));
 
     [Fact]
-    public void InitiationFee_IsCapitalised_NotDeductedFromThePayout()
+    public void InitiationFee_IsItsOwnLine_NotCapitalised()
     {
         var quote = Service().Quote(Request(5_000m, 6), Package());
 
         Assert.Equal(5_000m, quote.Principal);
-        Assert.Equal(5_000m + quote.InitiationFee, quote.CapitalisedAmount);
-        Assert.Equal(quote.CapitalisedAmount, quote.Schedule[0].OpeningBalance);
+        Assert.Equal(5_000m, quote.CapitalisedAmount);   // no interest runs on the fee
+        Assert.Equal(5_000m, quote.Schedule[0].OpeningBalance);
+        Assert.Equal(quote.InitiationFee, quote.Schedule.Sum(r => r.InitiationFeePortion));
     }
 
     // ----------------------------------------------------------------- a worked case
@@ -100,19 +113,20 @@ public class LoanPricingTests
     [Fact]
     public void SingleInstalment_ProducesTheExpectedRands()
     {
-        // R1 000 over one month, no VAT. Fee R150, capitalised R1 150.
-        //   interest     1 150 x 5%     =   57.50
-        //   credit life  1 150 x 0.45%  =    5.18  (5.175, rounded away from zero)
-        //   service fee                 =   16.00
+        // R1 000 paid out 25 September, due 25 October, no VAT. Fee R150 on its own line.
+        //   interest     1 000 x 5% x (6/30 + 24/31)  =  48.71
+        //   credit life  1 000 x 0.45%                =   4.50
+        //   service fee  16 x 6/30 + 16 (October)     =  19.20
         var quote = Service().Quote(Request(1_000m, 1), Package());
 
         var row = Assert.Single(quote.Schedule);
-        Assert.Equal(57.50m, row.InterestPortion);
-        Assert.Equal(5.18m, row.CreditLifePremium);
-        Assert.Equal(1_150m, row.CapitalPortion);
-        Assert.Equal(1_228.68m, row.InstalmentTotal);
-        Assert.Equal(1_228.68m, quote.TotalRepayable);
-        Assert.Equal(228.68m, quote.TotalCostOfCredit);
+        Assert.Equal(48.71m, row.InterestPortion);
+        Assert.Equal(4.50m, row.CreditLifePremium);
+        Assert.Equal(19.20m, row.ServiceFee);
+        Assert.Equal(1_000m, row.CapitalPortion);
+        Assert.Equal(1_222.41m, row.InstalmentTotal);
+        Assert.Equal(1_222.41m, quote.TotalRepayable);
+        Assert.Equal(222.41m, quote.TotalCostOfCredit);
     }
 
     // ----------------------------------------------------------------- VAT (f.5)
@@ -120,13 +134,13 @@ public class LoanPricingTests
     [Fact]
     public void AVatRegisteredLender_AddsVatOnTheInitiationAndServiceFees_NotOnCreditLife()
     {
-        // Fee R150 (VAT R22.50) and R16 a month for 3 months (VAT R2.40 each): 15% of R198.
+        // Fee R150 (VAT R22.50); service R19.20 in the first period (VAT R2.88), then R16 (VAT R2.40) twice.
         var quote = Service().Quote(Request(1_000m, 3, vat: true), Package());
 
-        Assert.Equal(29.70m, quote.TotalVat);
+        Assert.Equal(30.18m, quote.TotalVat);
         Assert.Equal(0.15m, quote.VatRate);
-        Assert.All(quote.Schedule, r => Assert.Equal(2.40m, r.VatPortion));
-        Assert.Equal(1_000m + 150m + 22.50m, quote.CapitalisedAmount); // the fee's VAT is financed with it
+        Assert.Equal(22.50m + 2.88m, quote.Schedule[0].VatPortion);
+        Assert.Equal(1_000m, quote.CapitalisedAmount);                // the fee and its VAT are not financed
     }
 
     [Fact]
@@ -147,7 +161,7 @@ public class LoanPricingTests
     [InlineData(50_000, 36, false)]
     public void TheCostElementsAddUp_GEqualsDPlusE_ToTheCent(decimal principal, int term, bool vat)
     {
-        var q = Service().Quote(Request(principal, term, vat), Package());
+        var q = Service().Quote(Request(principal, term, vat), For(principal, term));
 
         Assert.Equal(q.TotalLoanAmount, principal);
         Assert.Equal(q.TotalCreditLife + q.InitiationFee + q.TotalServiceFees + q.TotalInterest + q.TotalVat, q.TotalCostOfCredit);
@@ -163,7 +177,7 @@ public class LoanPricingTests
         var q = Service().Quote(Request(2_000m, 2, funeral: 150m, thirdParty: 250m), Package());
 
         Assert.Equal(2_400m, q.TotalLoanAmount);                       // d = a + b + c
-        Assert.Equal(2_400m + q.InitiationFee, q.CapitalisedAmount);
+        Assert.Equal(2_400m, q.CapitalisedAmount);
         Assert.Equal(265m, q.InitiationFee);                           // the fee cap is on the principal (a)
         Assert.Equal(q.TotalLoanAmount + q.TotalCostOfCredit, q.TotalRepayable);
     }
@@ -176,10 +190,10 @@ public class LoanPricingTests
     [InlineData(50_000, 36)]
     public void Instalments_AreLevel_TheLastAbsorbingTheRounding(decimal principal, int term)
     {
-        var q = Service().Quote(Request(principal, term, vat: true), Package());
+        var q = Service().Quote(Request(principal, term, vat: true), For(principal, term));
 
         Assert.All(q.Schedule.Take(term - 1), r => Assert.Equal(q.BaseInstalment, r.InstalmentTotal));
-        Assert.True(Math.Abs(q.FinalInstalment - q.BaseInstalment) < 1m,
+        Assert.True(q.FinalInstalment <= q.BaseInstalment && q.BaseInstalment - q.FinalInstalment < 1m,
             $"Final instalment {q.FinalInstalment} strays from {q.BaseInstalment}.");
         Assert.Equal(0m, q.Schedule[^1].ClosingBalance);
         Assert.Equal(q.CapitalisedAmount, q.Schedule.Sum(r => r.CapitalPortion));
@@ -229,26 +243,30 @@ public class LoanPricingTests
     }
 
     [Fact]
-    public void AnUnsecuredLoan_UsesTheAnnualCap_AndIsRefusedWhileItIsNotSet()
+    public void AnUnsecuredLoan_IsCheckedAgainstRepoPlusTheMargin_AndBlockedAbove()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            Service().Quote(Request(10_000m, 6, caps: RegulatoryCaps.Statutory), Package()));
-        Assert.Contains("unsecured interest cap is not set", ex.Message);
-
-        var q = Service().Quote(Request(10_000m, 6, caps: RegulatoryCaps.Statutory with { UnsecuredAnnualRateMax = 0.28m }),
-            Package(interest: 0.05m));
+        var q = Service().Quote(Request(10_000m, 6, caps: RegulatoryCaps.Statutory), Long());
         Assert.Equal("Unsecured Credit Transaction", q.ProductType);
-        Assert.Equal(0.28m / 12m, q.MonthlyInterestRate);
+        Assert.Equal(0.0235m, q.MonthlyInterestRate);
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            Service().Quote(Request(10_000m, 6, caps: RegulatoryCaps.Statutory), Long(interest: 0.03m)));
+        Assert.Contains("legal maximum", ex.Message);
     }
+
+    [Fact]
+    public void AShortTermPackage_IsRefusedForALongerLoan() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => Service().Quote(Request(10_000m, 6), Package()));
 
     [Fact]
     public void ServiceFeeAndCreditLife_AboveTheirCaps_AreClampedAndReported()
     {
-        var q = Service().Quote(Request(2_000m, 2), Package(serviceFee: 250m, creditLife: 0.02m));
+        var q = Service().Quote(Request(2_000m, 2), Package(serviceFee: 250m));
         Assert.Equal(60m, q.MonthlyServiceFee);
-        Assert.Equal(0.0045m, q.CreditLifeRate);
         Assert.Contains(q.Notices, n => n.Contains("Service fee reduced"));
-        Assert.Contains(q.Notices, n => n.Contains("Credit life reduced"));
+
+        // A CPI premium above the cap blocks the loan (charge notes, section 4).
+        Assert.Throws<InvalidOperationException>(() => Service().Quote(Request(2_000m, 2), Package(creditLife: 0.02m)));
     }
 
     // ----------------------------------------------------------------- fee overrides

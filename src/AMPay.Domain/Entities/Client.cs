@@ -47,6 +47,15 @@ public class Client
 
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedUtc { get; set; }
+
+    /// <summary>The client turned off birthday and milestone messages. Payment and legal messages stay on.</summary>
+    public bool MilestoneMessagesOff { get; set; }
+
+    /// <summary>Recorded by staff when a death is reported: stops all automatic messages and collection.</summary>
+    public DateTime? DeceasedOn { get; set; }
+    public string? ExecutorName { get; set; }
+    public string? ExecutorEmail { get; set; }
+    public string? ExecutorAddress { get; set; }
     public string? CreatedByUserId { get; set; }
 
     // ---- The client's own account on the self-service portal ----

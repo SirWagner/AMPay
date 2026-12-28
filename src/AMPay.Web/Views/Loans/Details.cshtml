@@ -327,6 +327,11 @@ else if (Model.Status is LoanStatus.Disbursed)
         }
     </div>
 
+    @if (ViewBag.Account is AMPay.Web.Models.AccountTodayPanel accountPanel)
+    {
+        <partial name="_AccountToday" model="accountPanel" />
+    }
+
     @* The debit order can still be set up after pay-out: eMandate first, then DebiCheck. *@
     @if (canCapture && !byDebiCheck)
     {

@@ -47,6 +47,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
     public DbSet<CreditQuote> CreditQuotes => Set<CreditQuote>();
     public DbSet<SettlementQuote> SettlementQuotes => Set<SettlementQuote>();
     public DbSet<OutboundMessage> OutboundMessages => Set<OutboundMessage>();
+    public DbSet<LoanCharge> LoanCharges => Set<LoanCharge>();
+    public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
+    public DbSet<ClientMessage> ClientMessages => Set<ClientMessage>();
 
     public DbSet<DebiCheckMandate> Mandates => Set<DebiCheckMandate>();
     public DbSet<MandateEvent> MandateEvents => Set<MandateEvent>();
@@ -161,6 +164,41 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.SignedCopyDocument).WithMany().HasForeignKey(x => x.SignedCopyDocumentId)
                 .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<LoanCharge>(e =>
+        {
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.ProofReference).HasMaxLength(100);
+            e.HasIndex(x => x.LoanId);
+            e.HasOne(x => x.Loan).WithMany().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<MessageTemplate>(e =>
+        {
+            e.Property(x => x.Code).HasMaxLength(10).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.When).HasMaxLength(200);
+            e.Property(x => x.Heading).HasMaxLength(300);
+            e.Property(x => x.Body).IsRequired();
+            e.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
+        });
+
+        b.Entity<ClientMessage>(e =>
+        {
+            e.Property(x => x.Code).HasMaxLength(10).IsRequired();
+            e.Property(x => x.To).HasMaxLength(500);
+            e.Property(x => x.Heading).HasMaxLength(300);
+            e.Property(x => x.Body).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.DedupeKey).HasMaxLength(200).IsRequired();
+            e.Property(x => x.DeliveryResult).HasMaxLength(500);
+            e.Property(x => x.TrackingNumber).HasMaxLength(100);
+            e.Property(x => x.DeliveredTo).HasMaxLength(200);
+            e.HasIndex(x => new { x.TenantId, x.DedupeKey }).IsUnique();
+            e.HasIndex(x => new { x.Status, x.ScheduledForUtc });
+            e.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Loan).WithMany().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.NoAction);
         });
 
         b.Entity<OutboundMessage>(e =>
@@ -406,6 +444,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
             e.Property(x => x.MonthlyInterestRate).HasPrecision(9, 6);
             e.Property(x => x.InitiationFeeRate).HasPrecision(9, 6);
             e.Property(x => x.CreditLifeRate).HasPrecision(9, 6);
+            e.Property(x => x.RepoMargin).HasPrecision(9, 6);
+            e.Ignore(x => x.InterestMethod);
 
             // A customer may run several packages at the same tier - two Gold price lists
             // for two kinds of borrower - so the tier is only a grouping for reporting.

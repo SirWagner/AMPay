@@ -1,0 +1,35 @@
+@model AMPay.Domain.Entities.ClientMessage
+@{
+    Layout = null;
+    var t = (AMPay.Domain.Entities.Tenant)ViewBag.Tenant;
+    var c = (AMPay.Domain.Entities.Client)ViewBag.Client;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>@Model.Code @c.FullName</title>
+    <style>
+        body { font-family: Georgia, serif; max-width: 42rem; margin: 2rem auto; color: #111; line-height: 1.5; }
+        .head { border-bottom: 2px solid #1e3674; padding-bottom: .6rem; margin-bottom: 1.5rem; font-family: Arial, sans-serif; font-size: .85rem; }
+        .head strong { font-size: 1.1rem; color: #1e3674; }
+        .to { margin-bottom: 1.5rem; }
+        h1 { font-size: 1.05rem; }
+        .body { white-space: pre-line; }
+        .noprint { font-family: Arial, sans-serif; margin-bottom: 1rem; }
+        @@media print { .noprint { display: none; } body { margin: 0 auto; } }
+    </style>
+</head>
+<body>
+    <div class="noprint"><button onclick="window.print()">Print</button></div>
+    <div class="head">
+        <strong>@(t.TradingName ?? t.Name)</strong><br />
+        @t.Name · Registered credit provider @t.NcrNumber<br />
+        @t.PhysicalAddress · @t.ContactNumber · @t.ContactEmail
+    </div>
+    <div>@AMPay.Web.Services.ClientMessageService.Day(AMPay.Domain.Reporting.Sast.DateOf(DateTime.UtcNow))</div>
+    <div class="to">@c.FullName<br />@Model.To</div>
+    @if (Model.Heading is not null) { <h1>@Model.Heading</h1> }
+    <div class="body">@Model.Body</div>
+</body>
+</html>

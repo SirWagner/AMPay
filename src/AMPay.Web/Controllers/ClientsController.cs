@@ -1447,7 +1447,83 @@ public partial class ClientsController : Controller
         return created;
     }
 
+    /// <summary>The client asked not to get birthday and milestone messages (or asked for them again).</summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.TenantAdministration)]
+    public async Task<IActionResult> MilestoneMessages(Guid id, bool off)
+    {
+        var client = await LoadClientAsync(id);
+        if (client is null) return NotFound();
+        client.MilestoneMessagesOff = off;
+        if (off)
+        {
+            var milestone = AMPay.Domain.Messaging.MessageTemplateDefaults.Milestone.ToList();
+            foreach (var m in await _db.ClientMessages.Where(m => m.ClientId == id && milestone.Contains(m.Code) &&
+                         (m.Status == ClientMessageStatus.Scheduled || m.Status == ClientMessageStatus.Held)).ToListAsync())
+            {
+                m.Status = ClientMessageStatus.Cancelled;
+                m.Note = "Cancelled: the client turned off birthday and milestone messages.";
+            }
+        }
+        await _db.SaveChangesAsync();
+        TempData["Success"] = off ? "Birthday and milestone messages turned off for this client." : "Birthday and milestone messages turned on.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    /// <summary>
+    /// Records a death: every message and all collection stop for good, each loan being collected
+    /// is paused, and the letter to the executor (L11) is prepared for a person to check.
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.TenantAdministration)]
+    public async Task<IActionResult> RecordDeath(Guid id, DateTime? deceasedOn, string? executorName, string? executorEmail, string? executorAddress)
+    {
+        var client = await LoadClientAsync(id);
+        if (client is null) return NotFound();
+        var today = AMPay.Domain.Reporting.Sast.DateOf(DateTime.UtcNow);
+        if (deceasedOn is null || deceasedOn.Value.Date > today)
+        {
+            TempData["Error"] = "Enter the date of death (not in the future).";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        static string? Clean(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim()[..Math.Min(s.Trim().Length, max)];
+        client.DeceasedOn = deceasedOn.Value.Date;
+        client.ExecutorName = Clean(executorName, 200);
+        client.ExecutorEmail = Clean(executorEmail, 254);
+        client.ExecutorAddress = Clean(executorAddress, 300);
+
+        foreach (var m in await _db.ClientMessages.Where(m => m.ClientId == id &&
+                     (m.Status == ClientMessageStatus.Scheduled || m.Status == ClientMessageStatus.Held ||
+                      m.Status == ClientMessageStatus.ToPost || m.Status == ClientMessageStatus.WaitingForProvider)).ToListAsync())
+        {
+            m.Status = ClientMessageStatus.Cancelled;
+            m.Note = "Cancelled: the client has died.";
+        }
+
+        var loans = await _db.Loans.Where(l => l.ClientId == id && l.Status == LoanStatus.Disbursed).ToListAsync();
+        foreach (var l in loans)
+        {
+            l.CollectionHold = CollectionHold.Deceased;
+            l.CollectionHoldNote = "Client died " + client.DeceasedOn.Value.ToString("d MMM yyyy") + ". Refer to a person; credit life claim.";
+            l.CollectionHoldUtc = DateTime.UtcNow;
+        }
+        await _db.SaveChangesAsync();
+
+        var messages = HttpContext.RequestServices.GetRequiredService<ClientMessageService>();
+        foreach (var l in loans)
+            await messages.QueueAsync(client.Id, l.Id, "L11", $"L11:{l.Id}");
+        await _db.SaveChangesAsync();
+
+        TempData["Warning"] = loans.Count == 0
+            ? "Recorded as deceased. All messages are stopped."
+            : $"Recorded as deceased. Collection is paused on {loans.Count} loan(s) and the letter to the executor is waiting under Client messages for you to check.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     private async Task<Client?> LoadClientAsync(
+
         Guid id, params System.Linq.Expressions.Expression<Func<Client, object?>>[] includes)
     {
         IQueryable<Client> query = _db.Clients;

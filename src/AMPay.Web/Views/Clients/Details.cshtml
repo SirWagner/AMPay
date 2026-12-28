@@ -398,5 +398,39 @@
                 </div>
             }
         </div>
+
+        <div class="card" id="client-messages">
+            <div class="card-head flex-between"><h3>Client messages</h3>
+                @if (User.IsInRole(AppRoles.SuperAdmin) || User.IsInRole(AppRoles.TenantAdmin))
+                {
+                    <a asp-controller="ClientMessages" asp-action="Index" asp-route-clientId="@Model.Id" asp-route-tab="done" class="btn btn-outline btn-sm">Messages to this client</a>
+                }
+            </div>
+            <div class="card-body">
+                @if (Model.DeceasedOn is not null)
+                {
+                    <div class="alert alert-warn">Recorded as deceased on @Model.DeceasedOn.Value.ToString("d MMM yyyy"). All messages and collection are stopped.
+                        @if (Model.ExecutorName is not null) { <text>Executor: @Model.ExecutorName.</text> }</div>
+                }
+                else if (User.IsInRole(AppRoles.SuperAdmin) || User.IsInRole(AppRoles.TenantAdmin))
+                {
+                    <form asp-action="MilestoneMessages" asp-route-id="@Model.Id" method="post" class="inline">
+                        <input type="hidden" name="off" value="@((!Model.MilestoneMessagesOff).ToString().ToLowerInvariant())" />
+                        <span class="small">Birthday and milestone messages are <strong>@(Model.MilestoneMessagesOff ? "off" : "on")</strong>.</span>
+                        <button class="btn btn-outline btn-sm">@(Model.MilestoneMessagesOff ? "Turn on" : "Turn off (client asked)")</button>
+                    </form>
+                    <details class="mt-1"><summary class="btn btn-outline btn-sm">Record a death</summary>
+                        <form asp-action="RecordDeath" asp-route-id="@Model.Id" method="post" class="stack-sm" style="max-width:28rem;"
+                              onsubmit="return confirm('Record this client as deceased? All messages and collection stop, and a letter to the executor is prepared for you to check.');">
+                            <label class="small">Date of death <input type="date" name="deceasedOn" required /></label>
+                            <label class="small">Executor or family contact <input name="executorName" maxlength="200" /></label>
+                            <label class="small">Their email <input name="executorEmail" type="email" maxlength="254" /></label>
+                            <label class="small">Or their postal address <input name="executorAddress" maxlength="300" /></label>
+                            <button class="btn btn-danger btn-sm">Record death</button>
+                        </form>
+                    </details>
+                }
+            </div>
+        </div>
     </div>
 </div>

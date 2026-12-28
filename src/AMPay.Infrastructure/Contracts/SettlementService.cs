@@ -59,7 +59,9 @@ public class SettlementService
         if (date < today) throw new ContractException("The settlement date cannot be in the past.");
         if (date > today.AddDays(MaxDaysAhead)) throw new ContractException($"Choose a settlement date within {MaxDaysAhead} days.");
 
-        var calc = SettlementCalculator.Calculate(loan, loan.Schedule, loan.Collections, date);
+        var calc = loan.PricingVersion >= 2
+            ? await ByTheDayAsync(loan, date, ct)
+            : SettlementCalculator.Calculate(loan, loan.Schedule, loan.Collections, date);
         if (calc.SettlementAmount <= 0m)
             throw new ContractException(calc.Overpaid > 0
                 ? $"Nothing is owed: the client has paid R {calc.Overpaid:N2} more than settles the loan."
@@ -283,4 +285,36 @@ public class SettlementService
 
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
+    /// <summary>
+    /// A version 2 loan's settlement, by the day (charge notes, section 6): unpaid principal, plus
+    /// unpaid interest, fees and CPI up to the settlement date, nothing after it, no penalty.
+    /// </summary>
+    private async Task<SettlementCalculator.Result> ByTheDayAsync(Loan loan, DateTime date, CancellationToken ct)
+    {
+        var charges = await _db.LoanCharges.AsNoTracking().Where(c => c.LoanId == loan.Id).ToListAsync(ct);
+        var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == loan.TenantId, ct);
+        var homeLoan = await _db.CreditPackages.AsNoTracking()
+            .AnyAsync(p => p.Id == loan.CreditPackageId && p.Tier == CreditTier.Home, ct);
+        var f = EarlySettlement.For(Credit.LoanAccounts.TermsFor(loan), Credit.LoanAccounts.PaymentsFor(loan),
+            Credit.LoanAccounts.ChargesFor(charges), date, Credit.LoanAccounts.RulesFor(tenant), homeLoan);
+        var a = f.Account;
+        var fees = a.InitiationFee + a.ServiceFees + a.Vat + a.Letters + a.CollectionCosts - f.InitiationFeeRefund;
+        var outstanding = a.Outstanding - f.InitiationFeeRefund;
+        var rows = loan.Schedule.ToList();
+        return new SettlementCalculator.Result(
+            AmountLent: loan.Principal + loan.FuneralCover + loan.ThirdPartyPayment,
+            FeesLevied: fees,
+            InterestAccrued: a.Interest,
+            InsuranceLevied: a.Cpi,
+            PaymentsReceived: a.Paid,
+            OutstandingBalance: Math.Max(0m, outstanding),
+            ChargeableInterest: 0m,
+            ChargeableFees: f.TerminationCharge,
+            SettlementAmount: f.Amount,
+            ArrearsAmount: a.Overdue,
+            InstalmentsTotal: rows.Count,
+            InstalmentsRemaining: rows.Count(e => e.PaidAmount < e.InstalmentTotal),
+            Overpaid: Math.Max(0m, -(outstanding + f.TerminationCharge)));
+    }
 }

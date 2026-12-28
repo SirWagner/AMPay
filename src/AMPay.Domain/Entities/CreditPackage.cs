@@ -61,6 +61,23 @@ public class CreditPackage
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Shown with a "Coming soon" label; staff cannot select it.</summary>
+    public bool ComingSoon { get; set; }
+
+    /// <summary>
+    /// The yearly interest maximum for this kind of credit, over the repo rate: 21% unsecured,
+    /// 27% developmental (with registration), 17% vehicle and asset, 12% home loans.
+    /// </summary>
+    public decimal RepoMargin { get; set; } = 0.21m;
+
+    /// <summary>The initiation fee formula for this kind of credit, before VAT. Null uses the general caps.</summary>
+    public decimal? InitiationFeeBase { get; set; }
+    public decimal? InitiationFeeThreshold { get; set; }
+    public decimal? InitiationFeeMax { get; set; }
+
+    /// <summary>Short Term Loans charge interest by the month and its days; every other kind by the year over 365.</summary>
+    public InterestMethod InterestMethod => Tier == CreditTier.Regular ? InterestMethod.MonthlyByDays : InterestMethod.AnnualBy365;
+
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedUtc { get; set; }
 

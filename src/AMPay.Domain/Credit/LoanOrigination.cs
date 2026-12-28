@@ -50,6 +50,8 @@ public static class LoanOrigination
         loan.VatRate = quote.VatRate;
         loan.CreditCostMultiple = quote.CreditCostMultiple;
         loan.FeeOverrideReason = quote.AppliedOverride?.Reason;
+        loan.PricingVersion = quote.PricingVersion;
+        loan.InterestMethod = quote.InterestMethod;
 
         loan.FirstCollectionDate = quote.Schedule.Count > 0 ? quote.Schedule[0].DueDate : null;
 
@@ -64,6 +66,7 @@ public static class LoanOrigination
                 CapitalPortion = r.CapitalPortion,
                 ServiceFee = r.ServiceFee,
                 CreditLifePremium = r.CreditLifePremium,
+                InitiationFeePortion = r.InitiationFeePortion,
                 VatPortion = r.VatPortion,
                 InstalmentTotal = r.InstalmentTotal,
                 ClosingBalance = r.ClosingBalance

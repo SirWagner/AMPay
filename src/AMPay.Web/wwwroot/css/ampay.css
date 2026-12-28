@@ -683,6 +683,9 @@ table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
     box-shadow: 0 0 0 3px rgba(30, 54, 116, .12);
 }
 .package-option input:focus-visible + .package-body { outline: 2px solid var(--navy); outline-offset: 2px; }
+.package-option.coming-soon { cursor: not-allowed; }
+.package-option.coming-soon .package-body { opacity: .55; background: #f6f7f9; }
+.package-option input:disabled:not(:checked) + .package-body { cursor: default; }
 
 .package-name { font-family: var(--font-heading); font-weight: 700; color: var(--navy-deeper); font-size: 1.05rem; }
 .package-rate { font-size: 1.35rem; font-weight: 700; color: var(--green-mid); }
@@ -1585,3 +1588,11 @@ a.badge:hover { filter: brightness(.96); text-decoration: none; }
 .client-avatar.small { width: 44px; height: 44px; font-size: .85rem; border-width: 1px; }
 .client-head h1 { margin: 0; }
 .client-title-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem 1rem; flex-wrap: wrap; margin-bottom: .25rem; }
+
+/* Client messages */
+form.inline { display: inline; }
+.btn-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.stack-sm { display: grid; gap: .35rem; margin-top: .4rem; }
+.stack-sm label { display: grid; gap: .15rem; }
+details > summary.btn { list-style: none; display: inline-flex; }
+details > summary.btn::-webkit-details-marker { display: none; }

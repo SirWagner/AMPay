@@ -212,7 +212,7 @@ public class MigraDocContractRenderer : IContractRenderer
         Line(t, "(f.1)", $"Credit life insurance premium", Money(q.CreditLife));
         Line(t, "(f.2)", "Initiation fee", Money(q.InitiationFee));
         Line(t, "(f.3)", "Service fees", Money(q.ServiceFees));
-        Line(t, "(f.4)", "Interest", Money(q.Interest));
+        Line(t, "(f.4)", $"Interest ({Percent(q.MonthlyInterestRate)} per month)", Money(q.Interest));
         Line(t, "(f.5)", "VAT", Money(q.Vat));
         Line(t, "(e)", "Total cost of credit (f.1) to (f.5)", Money(q.TotalCostOfCredit), bold: true);
         Line(t, "(g)", "Total amount repayable (d) + (e)", Money(q.TotalRepayable), bold: true, shade: true);

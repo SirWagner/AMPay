@@ -780,6 +780,8 @@ public class LoanCreateModel
     public class PackageOption
     {
         public Guid Id { get; set; }
+        public CreditTier Tier { get; set; }
+        public bool ComingSoon { get; set; }
         public string Name { get; set; } = "";
         public string? Description { get; set; }
         public decimal MonthlyInterestRate { get; set; }
@@ -798,6 +800,8 @@ public class LoanQuoteView
 {
     public bool Ok { get; set; }
     public string? Error { get; set; }
+    public Guid? PackageId { get; set; }
+    public string? PackageName { get; set; }
 
     public decimal Principal { get; set; }
     public int NumberOfInstalments { get; set; }

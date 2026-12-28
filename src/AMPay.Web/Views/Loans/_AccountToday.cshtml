@@ -1,0 +1,83 @@
+@using AMPay.Domain.Enums
+@model AMPay.Web.Models.AccountTodayPanel
+@{
+    var v = Model.View;
+    string R(decimal x) => "R " + x.ToString("N2");
+    string D(DateTime? d) => d?.ToString("d MMM yyyy") ?? "–";
+}
+<div class="card" id="account-today">
+    <div class="card-head"><h3>Account today</h3>
+        @if (Model.Version < 2) { <span class="small muted">From the schedule (loan raised before the new charge rules)</span> }
+        else { <span class="small muted">Interest by the day, payments to interest, then fees and CPI, then capital</span> }
+    </div>
+    <div class="card-body">
+        @if (Model.Hold != CollectionHold.None)
+        {
+            <div class="alert alert-warn">Collection paused: <strong>@Model.Hold</strong>. @Model.HoldNote Payment and late-payment messages are stopped. Refer to a person.</div>
+        }
+        <dl class="detail-list">
+            <dt>Outstanding balance</dt><dd><strong>@R(v.Outstanding)</strong></dd>
+            <dt>Overdue amount</dt><dd>@(v.Overdue > 0 ? R(v.Overdue) : "Nothing overdue")</dd>
+            <dt>Made up of</dt><dd class="small">Capital @R(v.UnpaidPrincipal) · interest @R(v.UnpaidInterest) · fees @R(v.UnpaidFees) · CPI @R(v.UnpaidInsurance)</dd>
+            @if (v.DefaultFrom is not null)
+            {
+                <dt>In default since</dt><dd>@D(v.DefaultFrom)</dd>
+                @if (v.Cap is not null)
+                {
+                    <dt>Late charges</dt><dd>@R(v.LateCharges) of a cap of @R(v.Cap.Value)@if (v.CapReachedOn is not null){<text> &middot; <strong>cap reached @D(v.CapReachedOn)</strong>, no more charges</text>}</dd>
+                }
+            }
+            @if (Model.DefaultNotice is not null)
+            {
+                <dt>Default notice (L4)</dt><dd>@Model.DefaultNotice.Status@if (Model.DefaultNotice.DeliveredOn is not null){<text>, delivered @D(Model.DefaultNotice.DeliveredOn)</text>}</dd>
+                <dt>Legal action allowed from</dt><dd>@(Model.EarliestLegalAction is null ? "Not until the notice is delivered" : D(Model.EarliestLegalAction)) <span class="small muted">(a person decides; never automatic)</span></dd>
+            }
+            @if (Model.ListingNotice is not null)
+            {
+                <dt>Bureau listing allowed from</dt><dd>@(Model.EarliestListing is null ? "Not until L5 is delivered" : D(Model.EarliestListing)) <span class="small muted">(a person decides)</span></dd>
+            }
+        </dl>
+
+        @if (Model.Charges.Count > 0)
+        {
+            <h4 class="mt-1">Charges added</h4>
+            <table class="data small"><thead><tr><th>Date</th><th>Charge</th><th>Proof</th><th class="num">Amount</th></tr></thead><tbody>
+            @foreach (var c in Model.Charges)
+            {
+                <tr><td>@D(c.ChargeDate)</td><td>@c.Description</td><td class="mono">@c.ProofReference</td><td class="num">@R(c.Amount)</td></tr>
+            }
+            </tbody></table>
+        }
+
+        @if (Model.CanManage && Model.Status == LoanStatus.Disbursed)
+        {
+            <div class="btn-row mt-1">
+                <details><summary class="btn btn-outline btn-sm">@(Model.Hold == CollectionHold.None ? "Pause collection" : "Change or resume")</summary>
+                    <form asp-action="SetCollectionHold" asp-route-id="@Model.LoanId" method="post" class="stack-sm" style="max-width:26rem;">
+                        <label class="small">Reason
+                            <select name="hold">
+                                @foreach (var h in Enum.GetValues<CollectionHold>())
+                                {
+                                    <option value="@h" selected="@(h == Model.Hold)">@(h switch { CollectionHold.None => "Not paused (resume)", CollectionHold.DebtReview => "Debt review", CollectionHold.Dispute => "Dispute", CollectionHold.WithAttorneys => "With attorneys", CollectionHold.Deceased => "Client has died", _ => h.ToString() })</option>
+                                }
+                            </select></label>
+                        <label class="small">Note <input name="note" maxlength="500" value="@Model.HoldNote" /></label>
+                        <button class="btn btn-primary btn-sm">Save</button>
+                    </form>
+                </details>
+                @if (Model.Version >= 2)
+                {
+                    <details><summary class="btn btn-outline btn-sm">Add collection cost</summary>
+                        <form asp-action="AddCollectionCost" asp-route-id="@Model.LoanId" method="post" class="stack-sm" style="max-width:26rem;">
+                            <label class="small">Amount (R) <input name="amount" type="number" step="0.01" min="0.01" required /></label>
+                            <label class="small">Date <input name="chargeDate" type="date" required /></label>
+                            <label class="small">What it was for <input name="description" maxlength="300" /></label>
+                            <label class="small">Invoice or proof reference <input name="proofReference" maxlength="100" required /></label>
+                            <button class="btn btn-primary btn-sm">Add</button>
+                        </form>
+                    </details>
+                }
+            </div>
+        }
+    </div>
+</div>

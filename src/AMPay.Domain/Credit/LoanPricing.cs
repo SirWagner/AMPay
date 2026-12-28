@@ -1,4 +1,5 @@
 using AMPay.Domain.Entities;
+using AMPay.Domain.Enums;
 
 namespace AMPay.Domain.Credit;
 
@@ -31,6 +32,12 @@ public record LoanQuoteRequest(
 
     /// <summary>A permitted user's change to this one loan's pricing, at or below the caps.</summary>
     public FeeOverride? Override { get; init; }
+
+    /// <summary>The day the money is paid out: interest and the first month's service fee run from here. Null uses the agreement date.</summary>
+    public DateTime? PayoutDate { get; init; }
+
+    /// <summary>The lender's charge settings. Null uses the starting values.</summary>
+    public LendingRules? Rules { get; init; }
 }
 
 /// <summary>
@@ -51,7 +58,8 @@ public record ScheduleRow(
     decimal CreditLifePremium,
     decimal InstalmentTotal,
     decimal ClosingBalance,
-    decimal VatPortion = 0m);
+    decimal VatPortion = 0m,
+    decimal InitiationFeePortion = 0m);
 
 /// <summary>
 /// A fully priced loan. Immutable - the engine does not mutate a <see cref="Loan"/>,
@@ -71,6 +79,12 @@ public record LoanQuote
     public string ProductType { get; init; } = "";
 
     public required decimal MonthlyInterestRate { get; init; }
+    public InterestMethod InterestMethod { get; init; }
+    /// <summary>The yearly rate the long-term kinds disclose alongside the monthly one.</summary>
+    public decimal AnnualInterestRate { get; init; }
+    public DateTime PayoutDate { get; init; }
+    /// <summary>2: interest by the day, fees not capitalised (the 27 December 2026 notes).</summary>
+    public int PricingVersion { get; init; } = 2;
     public required decimal MonthlyServiceFee { get; init; }
     public required decimal CreditLifeRate { get; init; }
 

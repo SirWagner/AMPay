@@ -180,6 +180,18 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("DateOfBirth")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DeceasedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ExecutorAddress")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ExecutorEmail")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ExecutorName")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -201,6 +213,9 @@ namespace AMPay.Infrastructure.Data.Migrations
 
                     b.Property<string>("MiddleNames")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("MilestoneMessagesOff")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Nationality")
                         .HasColumnType("nvarchar(max)");
@@ -622,6 +637,97 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.ToTable("ClientFinancials");
                 });
 
+            modelBuilder.Entity("AMPay.Domain.Entities.ClientMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DedupeKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("DeliveredOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeliveredTo")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("DeliveryResult")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("HandledByUserId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Heading")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<Guid?>("LoanId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("PostedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ScheduledForUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SentUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("To")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("TrackingNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId");
+
+                    b.HasIndex("LoanId");
+
+                    b.HasIndex("Status", "ScheduledForUtc");
+
+                    b.HasIndex("TenantId", "DedupeKey")
+                        .IsUnique();
+
+                    b.ToTable("ClientMessages");
+                });
+
             modelBuilder.Entity("AMPay.Domain.Entities.ClientNote", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1021,6 +1127,9 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ComingSoon")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime2");
 
@@ -1032,9 +1141,21 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<decimal?>("InitiationFeeBase")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("InitiationFeeMax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("InitiationFeeRate")
                         .HasPrecision(9, 6)
                         .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("InitiationFeeThreshold")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -1065,6 +1186,10 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("RepoMargin")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
@@ -1443,6 +1568,15 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasMaxLength(7)
                         .HasColumnType("nvarchar(7)");
 
+                    b.Property<int>("CollectionHold")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CollectionHoldNote")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CollectionHoldUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("CreatedByUserId")
                         .HasColumnType("nvarchar(max)");
 
@@ -1506,6 +1640,9 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("InterestMethod")
+                        .HasColumnType("int");
+
                     b.Property<string>("LoanNumber")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1530,6 +1667,9 @@ namespace AMPay.Infrastructure.Data.Migrations
 
                     b.Property<string>("PayOutExceptionReason")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("PricingVersion")
+                        .HasColumnType("int");
 
                     b.Property<decimal>("Principal")
                         .HasPrecision(18, 2)
@@ -1605,6 +1745,49 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Status");
 
                     b.ToTable("Loans");
+                });
+
+            modelBuilder.Entity("AMPay.Domain.Entities.LoanCharge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("ChargeDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("LoanId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ProofReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LoanId");
+
+                    b.ToTable("LoanCharges");
                 });
 
             modelBuilder.Entity("AMPay.Domain.Entities.LoanCollection", b =>
@@ -1852,6 +2035,10 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.Property<DateTime>("DueDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal>("InitiationFeePortion")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int>("InstalmentNumber")
                         .HasColumnType("int");
 
@@ -1984,6 +2171,55 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.HasIndex("MandateId", "OccurredUtc");
 
                     b.ToTable("MandateEvents");
+                });
+
+            modelBuilder.Entity("AMPay.Domain.Entities.MessageTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Heading")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("When")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("MessageTemplates");
                 });
 
             modelBuilder.Entity("AMPay.Domain.Entities.NetcashBatch", b =>
@@ -2624,6 +2860,18 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<DateTime?>("AutoMessagesFrom")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("AutoMessagesOn")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("BankDetailsForLetters")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BureauName")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("ContactEmail")
                         .HasColumnType("nvarchar(max)");
 
@@ -2632,6 +2880,16 @@ namespace AMPay.Infrastructure.Data.Migrations
 
                     b.Property<int>("CoolingOffBusinessDays")
                         .HasColumnType("int");
+
+                    b.Property<bool>("CpiAfterFinalDue")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CpiFullMonthForPart")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("CpiProvider")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime2");
@@ -2644,12 +2902,36 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int>("DefaultNoticeBusinessDaysAfter")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("DevelopmentalCreditProvider")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("EarlyTerminationCharge")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("HelpDaysAfter")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("InterestOnInitiationFee")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsPlatformOwner")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("KeepInitiationFeeOnSettlement")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("LateLetterDaysAfter")
+                        .HasColumnType("int");
 
                     b.Property<decimal?>("LendingCapital")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("MissedDaysAfter")
+                        .HasColumnType("int");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -2664,6 +2946,9 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasMaxLength(11)
                         .HasColumnType("nvarchar(11)");
 
+                    b.Property<int>("OtpMinutes")
+                        .HasColumnType("int");
+
                     b.Property<string>("PhysicalAddress")
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
@@ -2675,9 +2960,15 @@ namespace AMPay.Infrastructure.Data.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<bool>("PriorLoansThisLenderOnly")
+                        .HasColumnType("bit");
+
                     b.Property<string>("RegistrationNumber")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("ReminderDaysBefore")
+                        .HasColumnType("int");
 
                     b.Property<int>("ScreeningRecheckDays")
                         .HasColumnType("int");
@@ -2685,6 +2976,15 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.Property<string>("SelfServiceCode")
                         .HasMaxLength(12)
                         .HasColumnType("nvarchar(12)");
+
+                    b.Property<bool>("ServiceFeeAfterFinalDue")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("SignatoryName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SignatoryTitle")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -2699,6 +2999,15 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.Property<string>("VatNumber")
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("VatRegistered")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("YearStartDay")
+                        .HasColumnType("int");
+
+                    b.Property<int>("YearStartMonth")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -3137,6 +3446,24 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.Navigation("Client");
                 });
 
+            modelBuilder.Entity("AMPay.Domain.Entities.ClientMessage", b =>
+                {
+                    b.HasOne("AMPay.Domain.Entities.Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AMPay.Domain.Entities.Loan", "Loan")
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Client");
+
+                    b.Navigation("Loan");
+                });
+
             modelBuilder.Entity("AMPay.Domain.Entities.ClientNote", b =>
                 {
                     b.HasOne("AMPay.Domain.Entities.Client", "Client")
@@ -3343,6 +3670,17 @@ namespace AMPay.Infrastructure.Data.Migrations
                     b.Navigation("Mandate");
 
                     b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("AMPay.Domain.Entities.LoanCharge", b =>
+                {
+                    b.HasOne("AMPay.Domain.Entities.Loan", "Loan")
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Loan");
                 });
 
             modelBuilder.Entity("AMPay.Domain.Entities.LoanCollection", b =>

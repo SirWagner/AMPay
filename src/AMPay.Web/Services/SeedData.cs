@@ -97,6 +97,7 @@ public static class SeedData
 
         await SeedCreditPackagesAsync(db, log);
         await SeedContractTemplatesAsync(db, log);
+        await SeedMessageTemplatesAsync(db, log);
 
         // The sudo account.
         var sudoEmail = config["Seed:SuperAdmin:Email"] ?? "admin@ampay.local";
@@ -155,10 +156,17 @@ public static class SeedData
 
         foreach (var tenant in tenants)
         {
-            var existing = await db.CreditPackages
-                .Where(p => p.TenantId == tenant.Id)
-                .Select(p => new { p.Tier, p.Name })
-                .ToListAsync();
+            // Regular, Gold and Premium became Short Term, Long Term and Business Loans (27 December 2026).
+            var packages = await db.CreditPackages.Where(p => p.TenantId == tenant.Id).ToListAsync();
+            var upgraded = packages.Count(p =>
+                !packages.Any(o => o != p && string.Equals(o.Name, CreditPackageDefaults.For(tenant.Id).First(d => d.Tier == p.Tier).Name, StringComparison.OrdinalIgnoreCase))
+                && CreditPackageDefaults.Upgrade(p));
+            if (upgraded > 0)
+            {
+                await db.SaveChangesAsync();
+                log.LogInformation("Upgraded {Count} credit package(s) to the new packages for {Tenant}.", upgraded, tenant.Name);
+            }
+            var existing = packages.Select(p => new { p.Tier, p.Name }).ToList();
 
             var missing = CreditPackageDefaults.MissingFor(
                 tenant.Id, existing.Select(e => (e.Tier, e.Name)));
@@ -175,6 +183,20 @@ public static class SeedData
     /// Gives every lender the placeholder contract wording for any section it lacks. Never
     /// replaces wording a lender has edited or approved.
     /// </summary>
+    private static async Task SeedMessageTemplatesAsync(AppDbContext db, ILogger log)
+    {
+        var tenants = await db.Tenants.Where(t => !t.IsPlatformOwner).Select(t => new { t.Id, t.Name }).ToListAsync();
+        foreach (var tenant in tenants)
+        {
+            var have = await db.MessageTemplates.Where(m => m.TenantId == tenant.Id).Select(m => m.Code).ToListAsync();
+            var missing = AMPay.Domain.Messaging.MessageTemplateDefaults.For(tenant.Id).Where(m => !have.Contains(m.Code)).ToList();
+            if (missing.Count == 0) continue;
+            db.MessageTemplates.AddRange(missing);
+            await db.SaveChangesAsync();
+            log.LogInformation("Added {Count} client message template(s) for {Tenant}.", missing.Count, tenant.Name);
+        }
+    }
+
     private static async Task SeedContractTemplatesAsync(AppDbContext db, ILogger log)
     {
         var tenants = await db.Tenants

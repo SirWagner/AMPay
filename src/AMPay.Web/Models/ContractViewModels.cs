@@ -117,3 +117,21 @@ public class QuotePageModel
     public string? Error { get; init; }
     public string? Notice { get; init; }
 }
+
+/// <summary>What a paid-out loan owes today, its collection pause, notices and extra charges.</summary>
+public class AccountTodayPanel
+{
+    public Guid LoanId { get; set; }
+    public int Version { get; set; }
+    public AMPay.Domain.Enums.LoanStatus Status { get; set; }
+    public AMPay.Infrastructure.Credit.LoanAccounts.View View { get; set; } = null!;
+    public AMPay.Domain.Enums.CollectionHold Hold { get; set; }
+    public string? HoldNote { get; set; }
+    public DateTime? HoldUtc { get; set; }
+    public AMPay.Domain.Entities.ClientMessage? DefaultNotice { get; set; }
+    public AMPay.Domain.Entities.ClientMessage? ListingNotice { get; set; }
+    public DateTime? EarliestLegalAction { get; set; }
+    public DateTime? EarliestListing { get; set; }
+    public List<AMPay.Domain.Entities.LoanCharge> Charges { get; set; } = new();
+    public bool CanManage { get; set; }
+}

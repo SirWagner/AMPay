@@ -61,7 +61,7 @@ public class LoanOriginationTests
             new CreditPackage
             {
                 Name = "Overpriced", MonthlyInterestRate = 0.09m, MonthlyServiceFee = 120m,
-                InitiationFeeRate = 0.15m, CreditLifeRate = 0.01m,
+                InitiationFeeRate = 0.15m, CreditLifeRate = 0.0045m,
                 MinLoanAmount = 1m, MaxLoanAmount = 100_000m, MinTermMonths = 1, MaxTermMonths = 60
             });
 
