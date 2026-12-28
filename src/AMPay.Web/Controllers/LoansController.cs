@@ -43,6 +43,7 @@ public class LoansController : Controller
     private readonly LoanLedgerService _ledger;
     private readonly PricingContext _pricingContext;
     private readonly ILogger<LoansController> _log;
+    private readonly RegulatoryCapsProvider _caps;
 
     public LoansController(
         AppDbContext db,
@@ -54,8 +55,10 @@ public class LoansController : Controller
         QuoteService quotes,
         LoanLedgerService ledger,
         PricingContext pricingContext,
-        ILogger<LoansController> log)
+        ILogger<LoansController> log,
+        RegulatoryCapsProvider caps)
     {
+        _caps = caps;
         _db = db;
         _tenant = tenant;
         _pricing = pricing;
@@ -161,7 +164,7 @@ public class LoansController : Controller
             ClientNumber = client.ClientNumber,
             Packages = packages,
             HasFinancials = HasIncome(client.Financial),
-            CreditPackageId = packages[0].Id,
+            CreditPackageId = null,
             FirstCollectionDate = LoanOrigination.DefaultFirstCollectionDate(
                 client.Employment?.SalaryDay, DateTime.Today)
         };
@@ -176,16 +179,15 @@ public class LoansController : Controller
     [HttpGet]
     [Authorize(Policy = AppPolicies.CanCapture)]
     public async Task<IActionResult> Quote(
-        Guid clientId, Guid packageId, decimal principal, int instalments, DateTime? firstCollection)
+        Guid clientId, Guid? packageId, decimal principal, int instalments, DateTime? firstCollection)
     {
         var client = await LoadClientAsync(clientId);
         if (client is null) return NotFound();
 
-        var package = await _db.CreditPackages.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == packageId && p.TenantId == client.TenantId && p.IsActive);
-
+        // The amount and period decide the package, never the person typing (charge notes, section 10).
+        var (package, packageError) = await ChoosePackageAsync(client.TenantId, principal, instalments);
         if (package is null)
-            return Json(new LoanQuoteView { Ok = false, Error = "Choose a credit package." });
+            return Json(new LoanQuoteView { Ok = false, Error = packageError });
 
         var first = firstCollection ?? LoanOrigination.DefaultFirstCollectionDate(
             client.Employment?.SalaryDay, DateTime.Today);
@@ -195,6 +197,8 @@ public class LoansController : Controller
             return Json(new LoanQuoteView { Ok = false, Error = error });
 
         var view = ToView(quote);
+        view.PackageId = package.Id;
+        view.PackageName = package.Name;
 
         var input = LoanOrigination.AffordabilityInputFor(
             client.Financial, quote.FirstInstalment, await OwnInstalmentsAsync(client.Id, excludingLoanId: null));
@@ -230,13 +234,14 @@ public class LoansController : Controller
         if (blockers.Count > 0)
             return RefuseCannotBorrow(client, blockers);
 
-        var package = model.CreditPackageId is null
-            ? null
-            : await _db.CreditPackages.FirstOrDefaultAsync(p =>
-                p.Id == model.CreditPackageId && p.TenantId == client.TenantId && p.IsActive);
-
-        if (package is null)
-            ModelState.AddModelError(nameof(model.CreditPackageId), "Choose a credit package.");
+        CreditPackage? package = null;
+        if (model.Principal is { } amount && model.NumberOfInstalments is { } months)
+        {
+            var (chosen, packageError) = await ChoosePackageAsync(client.TenantId, amount, months);
+            package = chosen;
+            if (package is null) ModelState.AddModelError(nameof(model.CreditPackageId), packageError!);
+            else model.CreditPackageId = package.Id;
+        }
 
         LoanQuote? quote = null;
         if (ModelState.IsValid && package is not null)
@@ -343,7 +348,13 @@ public class LoansController : Controller
                 .ToListAsync()
             : new List<PayNowTransaction>();
 
-        var userIds = new[] { loan.CreatedByUserId, loan.DecidedByUserId }
+        ViewBag.PayOutProblem = loan.Status == LoanStatus.Approved
+            ? AMPay.Web.Services.MandateGate.PayOutProblem(loan.Mandate,
+                loan.Mandate is { MandateType: MandateType.NetcashEMandate } m0
+                    ? await AMPay.Web.Services.MandateGate.PendingDebiCheckAsync(_db, loan.TenantId, m0.AccountReference) : null)
+            : null;
+
+        var userIds = new[] { loan.CreatedByUserId, loan.DecidedByUserId, loan.DisbursedByUserId }
             .Concat(loan.Assessments.Select(a => a.OverriddenByUserId))
             .Where(x => !string.IsNullOrEmpty(x))
             .Distinct()
@@ -383,6 +394,33 @@ public class LoansController : Controller
             AgreementSigned = contracts.Any(c => c.Status == ContractStatus.Signed)
         };
 
+        ViewBag.MandateGate = await AMPay.Web.Services.MandateGate.ForAsync(_db, loan);
+        ViewBag.DebiCheckProblem = await AMPay.Web.Services.MandateGate.DebiCheckProblemAsync(_db, loan);
+        ViewBag.PendingDebiCheck = loan.Mandate is { MandateType: MandateType.NetcashEMandate } em
+            ? await AMPay.Web.Services.MandateGate.PendingDebiCheckAsync(_db, loan.TenantId, em.AccountReference) : null;
+        if (loan.DisbursedUtc is not null && loan.Status is LoanStatus.Disbursed or LoanStatus.Settled or LoanStatus.WrittenOff)
+        {
+            var today = AMPay.Domain.Reporting.Sast.DateOf(DateTime.UtcNow);
+            var notices = await _db.ClientMessages.AsNoTracking()
+                .Where(m => m.LoanId == loan.Id && (m.Code == "L4" || m.Code == "L5") && m.Status != ClientMessageStatus.Cancelled)
+                .OrderByDescending(m => m.CreatedUtc).ToListAsync();
+            var account = await AMPay.Infrastructure.Credit.LoanAccounts.ForAsync(_db, loan, today);
+            var l4 = notices.FirstOrDefault(m => m.Code == "L4");
+            var l5 = notices.FirstOrDefault(m => m.Code == "L5");
+            ViewBag.Account = new AccountTodayPanel
+            {
+                LoanId = loan.Id, Version = loan.PricingVersion, Status = loan.Status, View = account,
+                Hold = loan.CollectionHold, HoldNote = loan.CollectionHoldNote, HoldUtc = loan.CollectionHoldUtc,
+                DefaultNotice = l4, ListingNotice = l5,
+                EarliestLegalAction = AMPay.Domain.Messaging.MessageRules.EarliestLegalAction(account.DefaultFrom, l4?.DeliveredOn),
+                EarliestListing = AMPay.Domain.Messaging.MessageRules.EarliestListing(l5?.DeliveredOn),
+                Charges = await _db.LoanCharges.AsNoTracking().Where(c => c.LoanId == loan.Id).OrderBy(c => c.ChargeDate).ToListAsync(),
+                CanManage = User.IsInRole(AppRoles.SuperAdmin) || User.IsInRole(AppRoles.TenantAdmin)
+            };
+        }
+
+        ViewBag.Settlements = await _db.SettlementQuotes.AsNoTracking()
+            .Where(q => q.LoanId == loan.Id).OrderByDescending(q => q.Issue).ToListAsync();
         ViewBag.Contracts = new LoanContractsPanel
         {
             LoanId = loan.Id,
@@ -522,7 +560,8 @@ public class LoansController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Policy = AppPolicies.CanApproveCredit)]
-    public async Task<IActionResult> Disburse(Guid id)
+    public async Task<IActionResult> Disburse(Guid id, bool payOutException = false, string? exceptionReason = null,
+        bool acceptRisk = false)
     {
         var loan = await LoadForDecisionAsync(id);
         if (loan is null) return NotFound();
@@ -536,8 +575,28 @@ public class LoansController : Controller
             return Refuse(id, "The client has not signed the credit agreement yet. Issue the contract, send it, and " +
                               "pay out only once it shows as signed.");
 
+        // The client's bank approves the DebiCheck before the money moves. Anything else is a
+        // manager's exception: a reason, an acknowledged warning, and a record of who and why.
+        var current = loan.MandateId is null ? null
+            : await _db.Mandates.AsNoTracking().FirstOrDefaultAsync(m => m.Id == loan.MandateId);
+        var pending = current is { MandateType: MandateType.NetcashEMandate }
+            ? await AMPay.Web.Services.MandateGate.PendingDebiCheckAsync(_db, loan.TenantId, current.AccountReference) : null;
+        var payOutProblem = AMPay.Web.Services.MandateGate.PayOutProblem(current, pending);
+        if (payOutProblem is not null)
+        {
+            if (!payOutException)
+                return Refuse(id, payOutProblem + " A manager can still pay out as an exception, with a reason.");
+            var exceptionProblem = AMPay.Web.Services.MandateGate.ExceptionProblem(exceptionReason, acceptRisk);
+            if (exceptionProblem is not null)
+                return Refuse(id, exceptionProblem);
+
+            loan.PaidOutWithoutDebiCheck = true;
+            loan.PayOutExceptionReason = exceptionReason!.Trim();
+        }
+
         loan.Status = LoanStatus.Disbursed;
         loan.DisbursedUtc = DateTime.UtcNow;
+        loan.DisbursedByUserId = _users.GetUserId(User);
 
         var client = await _db.Clients.FirstAsync(c => c.Id == loan.ClientId);
         if (client.Status == ClientStatus.Onboarded)
@@ -548,13 +607,20 @@ public class LoansController : Controller
 
         await _db.SaveChangesAsync();
 
-        _log.LogInformation("Loan {LoanNumber} disbursed; client {ClientNumber} is active.",
-            loan.LoanNumber, client.ClientNumber);
-
-        TempData["Success"] = loan.MandateId is null
-            ? $"Loan {loan.LoanNumber} marked as disbursed. No DebiCheck mandate is linked yet - " +
-              "originate one so the instalments can be collected."
-            : $"Loan {loan.LoanNumber} marked as disbursed.";
+        if (loan.PaidOutWithoutDebiCheck)
+        {
+            _log.LogWarning("Loan {LoanNumber} paid out WITHOUT an approved DebiCheck by user {UserId} (manager exception).",
+                loan.LoanNumber, loan.DisbursedByUserId);
+            TempData["Warning"] = $"Loan {loan.LoanNumber} marked as disbursed WITHOUT an approved DebiCheck. " +
+                                  "The exception and your reason are recorded on the loan. Get the DebiCheck approved as soon as possible: " +
+                                  "until then nothing guarantees the instalments can be collected.";
+        }
+        else
+        {
+            _log.LogInformation("Loan {LoanNumber} disbursed; client {ClientNumber} is active.",
+                loan.LoanNumber, client.ClientNumber);
+            TempData["Success"] = $"Loan {loan.LoanNumber} marked as disbursed. It collects by the approved DebiCheck.";
+        }
 
         return RedirectToAction(nameof(Details), new { id });
     }
@@ -773,13 +839,95 @@ public class LoansController : Controller
         return loan;
     }
 
-    private async Task<List<LoanCreateModel.PackageOption>> PackagesForAsync(Guid tenantId) =>
+    /// <summary>
+    /// Pauses (or resumes) collection messages: debt review, a dispute, handed to attorneys, or
+    /// the client has died. Payment and late-payment messages stop while paused.
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.TenantAdministration)]
+    public async Task<IActionResult> SetCollectionHold(Guid id, CollectionHold hold, string? note)
+    {
+        var loan = await _db.Loans.FirstOrDefaultAsync(l => l.Id == id);
+        if (loan is null) return NotFound();
+        await _tenant.LoadAsync();
+        _tenant.EnsureCanAccess(loan.TenantId);
+
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (hold != CollectionHold.None && (note is null || note.Length < 5))
+        {
+            TempData["Error"] = "Say why collection is paused (at least 5 characters): the debt counsellor, the dispute, the attorney.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        loan.CollectionHold = hold;
+        loan.CollectionHoldNote = note is null ? null : note[..Math.Min(note.Length, 500)];
+        loan.CollectionHoldUtc = DateTime.UtcNow;
+
+        // Messages waiting to go that the pause stops are cancelled now, not just skipped later.
+        if (hold != CollectionHold.None)
+        {
+            var waiting = await _db.ClientMessages.Where(m => m.LoanId == id &&
+                (m.Status == ClientMessageStatus.Scheduled || m.Status == ClientMessageStatus.Held || m.Status == ClientMessageStatus.ToPost)).ToListAsync();
+            foreach (var m in waiting.Where(m => AMPay.Domain.Messaging.MessageRules.StoppedByHold(m.Code, hold)))
+            {
+                m.Status = ClientMessageStatus.Cancelled;
+                m.Note = $"Cancelled: collection paused ({hold}).";
+            }
+        }
+        await _db.SaveChangesAsync();
+        TempData[hold == CollectionHold.None ? "Success" : "Warning"] = hold == CollectionHold.None
+            ? "Collection resumed. Payment messages will go again."
+            : $"Collection paused ({hold}). Payment and late-payment messages are stopped; refer this loan to a person.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    /// <summary>An actual collection cost, with its proof. Counts towards the cap on late charges.</summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.TenantAdministration)]
+    public async Task<IActionResult> AddCollectionCost(Guid id, decimal amount, DateTime? chargeDate, string? description, string? proofReference)
+    {
+        var loan = await _db.Loans.FirstOrDefaultAsync(l => l.Id == id);
+        if (loan is null) return NotFound();
+        await _tenant.LoadAsync();
+        _tenant.EnsureCanAccess(loan.TenantId);
+
+        var today = AMPay.Domain.Reporting.Sast.DateOf(DateTime.UtcNow);
+        var day = (chargeDate ?? today).Date;
+        string? problem = null;
+        if (loan.Status != LoanStatus.Disbursed) problem = "Collection costs are for a loan that is being collected.";
+        else if (loan.PricingVersion < 2) problem = "Collection costs are kept for loans priced on the new charge rules. This loan was raised before them.";
+        else if (amount <= 0 || amount > 100_000) problem = "Enter the amount of the actual cost.";
+        else if (string.IsNullOrWhiteSpace(proofReference)) problem = "Enter the invoice number or other proof of the cost.";
+        else if (day > today || (loan.DisbursedUtc is { } paid && day < AMPay.Domain.Reporting.Sast.DateOf(paid))) problem = "The date must be between the payout and today.";
+        if (problem is not null)
+        {
+            TempData["Error"] = problem;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        _db.LoanCharges.Add(new LoanCharge
+        {
+            TenantId = loan.TenantId, LoanId = loan.Id, Kind = LoanChargeKind.CollectionCost, Amount = Math.Round(amount, 2),
+            ChargeDate = day, Description = string.IsNullOrWhiteSpace(description) ? "Collection cost" : description.Trim()[..Math.Min(description.Trim().Length, 300)],
+            ProofReference = proofReference!.Trim()[..Math.Min(proofReference.Trim().Length, 100)],
+            CreatedByUserId = _users.GetUserId(User)
+        });
+        await _db.SaveChangesAsync();
+        TempData["Success"] = $"Collection cost of R {amount:N2} added. Late charges stop once they reach the cap.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private async Task<List<LoanCreateModel.PackageOption>> PackagesForAsync
+(Guid tenantId) =>
         await _db.CreditPackages.AsNoTracking()
             .Where(p => p.TenantId == tenantId && p.IsActive)
             .OrderBy(p => p.Tier).ThenBy(p => p.Name)
             .Select(p => new LoanCreateModel.PackageOption
             {
                 Id = p.Id,
+                Tier = p.Tier,
+                ComingSoon = p.ComingSoon,
                 Name = p.Name,
                 Description = p.Description,
                 MonthlyInterestRate = p.MonthlyInterestRate,
@@ -792,6 +940,24 @@ public class LoansController : Controller
                 MaxTermMonths = p.MaxTermMonths
             })
             .ToListAsync();
+
+    /// <summary>
+    /// The package for an amount and period: Short Term up to R8 000 over at most 6 months, Long
+    /// Term otherwise up to R20 000 over at most 12. The other kinds are coming soon.
+    /// </summary>
+    private async Task<(CreditPackage? Package, string? Error)> ChoosePackageAsync(Guid tenantId, decimal principal, int instalments)
+    {
+        var caps = await _caps.ForDateAsync(AMPay.Domain.Reporting.Sast.DateOf(DateTime.UtcNow));
+        var choice = PackageChooser.For(principal, instalments, caps);
+        if (choice.Tier is null) return (null, choice.Problem);
+
+        var package = await _db.CreditPackages.AsNoTracking()
+            .Where(p => p.TenantId == tenantId && p.IsActive && !p.ComingSoon && p.Tier == choice.Tier)
+            .OrderBy(p => p.Name).FirstOrDefaultAsync();
+        return package is null
+            ? (null, $"No {PackageChooser.Label(choice.Tier.Value)} package is set up for this lender. An administrator adds it under Credit packages.")
+            : (package, null);
+    }
 
     private async Task RepopulateAsync(LoanCreateModel model, Client client)
     {

@@ -9,8 +9,8 @@
         <h1>Raise a loan</h1>
         <p class="lede">
             For <strong>@Model.ClientName</strong> <span class="mono">(@Model.ClientNumber)</span>.
-            Choose a package, the amount and the number of instalments &mdash; the instalment,
-            fees and repayment schedule are calculated for you.
+            Enter the amount and the number of instalments &mdash; the package is chosen for you
+            from those two, and the instalment, fees and repayment schedule are calculated.
         </p>
     </div>
     <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" class="btn btn-outline">Back to client</a>
@@ -34,22 +34,30 @@
             <div class="card">
                 <div class="card-head"><h2>Credit package</h2></div>
                 <div class="card-body">
+                    <input type="hidden" asp-for="CreditPackageId" id="chosenPackage" />
+                    <p class="hint mt-0" id="packageHint">Chosen from the amount and term: Short Term up to R8,000 over at most 6 months, Long Term up to R20,000 over at most 12.</p>
                     <div class="package-grid">
                         @foreach (var p in Model.Packages)
                         {
-                            <label class="package-option">
-                                <input type="radio" name="CreditPackageId" value="@p.Id"
+                            <label class="package-option@(p.ComingSoon ? " coming-soon" : "")" title="@(p.ComingSoon ? "Coming soon" : "Chosen from the amount and term")">
+                                <input type="radio" name="PackageShown" value="@p.Id" disabled
                                        checked="@(Model.CreditPackageId == p.Id)"
                                        data-min-loan="@p.MinLoanAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                        data-max-loan="@p.MaxLoanAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                        data-min-term="@p.MinTermMonths"
                                        data-max-term="@p.MaxTermMonths" />
                                 <span class="package-body">
-                                    <span class="package-name">@p.Name</span>
-                                    <span class="package-rate">@Pct(p.MonthlyInterestRate) <small>per month</small></span>
+                                    <span class="package-name">@p.Name @if (p.ComingSoon) { <span class="badge badge-amber">Coming soon</span> }</span>
+                                    @if (p.Tier == AMPay.Domain.Enums.CreditTier.Regular)
+                                    {
+                                        <span class="package-rate">5% <small>per month first loan this year, 3% after</small></span>
+                                    }
+                                    else
+                                    {
+                                        <span class="package-rate">@Pct(p.MonthlyInterestRate) <small>per month (@Pct(p.MonthlyInterestRate * 12m) a year)</small></span>
+                                    }
                                     <span class="package-meta">
-                                        R @p.MonthlyServiceFee.ToString("N2") service fee &middot;
-                                        @Pct(p.InitiationFeeRate, 0) initiation &middot;
+                                        R @p.MonthlyServiceFee.ToString("N2") service fee before VAT &middot;
                                         @Pct(p.CreditLifeRate) credit life
                                     </span>
                                     <span class="package-meta">
@@ -184,19 +192,13 @@
         });
     };
 
-    function selectedPackage() {
-        return form.querySelector('input[name="CreditPackageId"]:checked');
+    // The package follows from the amount and term; the server decides and the card lights up.
+    function showPackage(id) {
+        el('chosenPackage').value = id || '';
+        form.querySelectorAll('input[name="PackageShown"]').forEach(function (r) { r.checked = (r.value === id); });
     }
 
-    function updateHints() {
-        var p = selectedPackage();
-        if (!p) return;
-        el('principalHint').textContent =
-            'The amount the client receives. This package lends ' +
-            money(p.dataset.minLoan) + ' to ' + money(p.dataset.maxLoan) + '.';
-        el('termHint').textContent =
-            'Monthly instalments, ' + p.dataset.minTerm + ' to ' + p.dataset.maxTerm + ' on this package.';
-    }
+    function updateHints() { }
 
     function showError(message) {
         el('quoteBody').hidden = true;
@@ -273,12 +275,12 @@
     var pending = null, sequence = 0;
 
     function requote() {
-        var p = selectedPackage();
         var principal = form.elements['Principal'].value;
         var instalments = form.elements['NumberOfInstalments'].value;
         var first = form.elements['FirstCollectionDate'].value;
 
-        if (!p || !principal || !instalments) {
+        if (!principal || !instalments) {
+            showPackage(null);
             el('quoteBody').hidden = true;
             el('scheduleCard').hidden = true;
             el('quoteError').hidden = true;
@@ -288,7 +290,7 @@
         }
 
         var params = new URLSearchParams({
-            clientId: clientId, packageId: p.value,
+            clientId: clientId,
             principal: principal, instalments: instalments
         });
         if (first) params.append('firstCollection', first);
@@ -301,6 +303,7 @@
             .then(function (r) { return r.json(); })
             .then(function (q) {
                 if (mine !== sequence) return;
+                showPackage(q.ok ? q.packageId : null);
                 if (q.ok) render(q); else showError(q.error || 'This loan cannot be quoted.');
             })
             .catch(function () {
@@ -315,7 +318,6 @@
 
     form.addEventListener('input', schedule);
     form.addEventListener('change', function (e) {
-        if (e.target.name === 'CreditPackageId') updateHints();
         schedule();
     });
 

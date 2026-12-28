@@ -8,10 +8,10 @@
 }
 
 <div class="page-head">
-    <h1>@wizard.ClientName</h1>
+    <partial name="_ClientTitle" model="wizard" />
     <p class="lede">
         @OnboardingSteps.Caption(OnboardingStep.GoodToGo) &mdash; good to go. Your own check on what is already
-        on file. It costs nothing, and the paid credit bureau check stays locked until it passes.
+        on file. It costs nothing and is for your information only: nothing waits on it, and the credit check can run whatever it says.
     </p>
 </div>
 
@@ -78,19 +78,8 @@
                 </table>
             </div>
             <div class="card-foot">
-                @if (s.AllowsCreditCheck)
-                {
-                    <a asp-controller="Documents" asp-action="Client" asp-route-id="@id" class="btn btn-primary">Next: documents &rarr;</a>
-                    <a asp-action="CreditCheck" asp-route-id="@id" class="btn btn-outline">Credit check</a>
-                }
-                else if (Model.AffordabilityCaptured)
-                {
-                    <a asp-controller="Documents" asp-action="Client" asp-route-id="@id" class="btn btn-outline">Documents &rarr;</a>
-                }
-                else
-                {
-                    <a asp-action="Financial" asp-route-id="@id" class="btn btn-primary">Capture income and budget</a>
-                }
+                <a asp-controller="Documents" asp-action="Client" asp-route-id="@id" class="btn btn-primary">Next: documents &rarr;</a>
+                <a asp-action="CreditCheck" asp-route-id="@id" class="btn btn-outline">Credit check</a>
                 <a asp-action="Report" asp-route-id="@id" target="_blank" rel="noopener" class="btn btn-outline">Report for the client</a>
             </div>
         </div>

@@ -45,11 +45,17 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
     public DbSet<LoanContract> LoanContracts => Set<LoanContract>();
     public DbSet<LoanWording> LoanWordings => Set<LoanWording>();
     public DbSet<CreditQuote> CreditQuotes => Set<CreditQuote>();
+    public DbSet<SettlementQuote> SettlementQuotes => Set<SettlementQuote>();
     public DbSet<OutboundMessage> OutboundMessages => Set<OutboundMessage>();
+    public DbSet<LoanCharge> LoanCharges => Set<LoanCharge>();
+    public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
+    public DbSet<ClientMessage> ClientMessages => Set<ClientMessage>();
 
     public DbSet<DebiCheckMandate> Mandates => Set<DebiCheckMandate>();
     public DbSet<MandateEvent> MandateEvents => Set<MandateEvent>();
     public DbSet<PayNowTransaction> PayNowTransactions => Set<PayNowTransaction>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationSeen> NotificationsSeen => Set<NotificationSeen>();
     public DbSet<NetcashBatch> NetcashBatches => Set<NetcashBatch>();
     public DbSet<NetcashBatchError> NetcashBatchErrors => Set<NetcashBatchError>();
 
@@ -63,7 +69,30 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
         b.Entity<ClientBankAccount>().Ignore(x => x.MaskedAccountNumber);
         b.Entity<TenantServiceKey>().Ignore(x => x.NeedsRevalidation);
         b.Entity<DebiCheckMandate>().Ignore(x => x.IsCollectable);
+        b.Entity<DebiCheckMandate>().Property(x => x.SigningUrl).HasMaxLength(500);
+        b.Entity<DebiCheckMandate>().Property(x => x.SignedPdfUrl).HasMaxLength(500);
         b.Entity<LoanContract>().Ignore(x => x.IsOpen);
+        b.Entity<SettlementQuote>(e =>
+        {
+            e.Property(x => x.Reference).HasMaxLength(40).IsRequired();
+            e.Property(x => x.RequestedByUserId).HasMaxLength(450);
+            e.Property(x => x.DeliveryChannel).HasMaxLength(20);
+            e.Property(x => x.Recipient).HasMaxLength(256);
+            e.Property(x => x.AccessTokenHash).HasMaxLength(64);
+            e.Property(x => x.AcceptedName).HasMaxLength(200);
+            e.Property(x => x.AcceptedIp).HasMaxLength(64);
+            e.Property(x => x.AcceptedUserAgent).HasMaxLength(400);
+            e.Property(x => x.CancelledReason).HasMaxLength(500);
+            e.Property(x => x.AnnualInterestRate).HasPrecision(9, 4);
+
+            e.HasIndex(x => x.Reference).IsUnique();
+            e.HasIndex(x => new { x.LoanId, x.Issue }).IsUnique();
+            e.HasIndex(x => x.AccessTokenHash).IsUnique().HasFilter("[AccessTokenHash] IS NOT NULL");
+            e.HasIndex(x => x.PayNowTransactionId);
+
+            e.HasOne(x => x.Loan).WithMany().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         b.Entity<CreditQuote>().Ignore(x => x.IsOpen);
 
         b.Entity<CreditQuote>(e =>
@@ -137,6 +166,41 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
                 .OnDelete(DeleteBehavior.NoAction);
         });
 
+        b.Entity<LoanCharge>(e =>
+        {
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.ProofReference).HasMaxLength(100);
+            e.HasIndex(x => x.LoanId);
+            e.HasOne(x => x.Loan).WithMany().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<MessageTemplate>(e =>
+        {
+            e.Property(x => x.Code).HasMaxLength(10).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.When).HasMaxLength(200);
+            e.Property(x => x.Heading).HasMaxLength(300);
+            e.Property(x => x.Body).IsRequired();
+            e.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
+        });
+
+        b.Entity<ClientMessage>(e =>
+        {
+            e.Property(x => x.Code).HasMaxLength(10).IsRequired();
+            e.Property(x => x.To).HasMaxLength(500);
+            e.Property(x => x.Heading).HasMaxLength(300);
+            e.Property(x => x.Body).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.DedupeKey).HasMaxLength(200).IsRequired();
+            e.Property(x => x.DeliveryResult).HasMaxLength(500);
+            e.Property(x => x.TrackingNumber).HasMaxLength(100);
+            e.Property(x => x.DeliveredTo).HasMaxLength(200);
+            e.HasIndex(x => new { x.TenantId, x.DedupeKey }).IsUnique();
+            e.HasIndex(x => new { x.Status, x.ScheduledForUtc });
+            e.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Loan).WithMany().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.NoAction);
+        });
+
         b.Entity<OutboundMessage>(e =>
         {
             e.Property(x => x.To).HasMaxLength(254).IsRequired();
@@ -191,12 +255,29 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
                 .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        b.Entity<Notification>(e =>
+        {
+            e.HasIndex(x => new { x.TenantId, x.CreatedUtc });
+            e.Property(x => x.Kind).HasMaxLength(30).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Body).HasMaxLength(1000);
+            e.Property(x => x.Link).HasMaxLength(300);
+        });
+
+        b.Entity<NotificationSeen>(e =>
+        {
+            e.HasKey(x => new { x.UserId, x.TenantId });
+            e.Property(x => x.UserId).HasMaxLength(450);
+        });
+
         b.Entity<Client>(e =>
         {
             e.Property(x => x.ClientNumber).HasMaxLength(32).IsRequired();
             e.Property(x => x.FirstName).HasMaxLength(100).IsRequired();
             e.Property(x => x.Surname).HasMaxLength(100).IsRequired();
             e.Property(x => x.IdNumber).HasMaxLength(20).IsRequired();
+            e.Property(x => x.PortalStatementHash).HasMaxLength(64);
+            e.Property(x => x.PortalDocumentKeys).HasMaxLength(4000);
 
             // Field 101 must be unique in the tenant Netcash masterfile, so enforce it here too.
             e.HasIndex(x => new { x.TenantId, x.ClientNumber }).IsUnique();
@@ -363,6 +444,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, 
             e.Property(x => x.MonthlyInterestRate).HasPrecision(9, 6);
             e.Property(x => x.InitiationFeeRate).HasPrecision(9, 6);
             e.Property(x => x.CreditLifeRate).HasPrecision(9, 6);
+            e.Property(x => x.RepoMargin).HasPrecision(9, 6);
+            e.Ignore(x => x.InterestMethod);
 
             // A customer may run several packages at the same tier - two Gold price lists
             // for two kinds of borrower - so the tier is only a grouping for reporting.

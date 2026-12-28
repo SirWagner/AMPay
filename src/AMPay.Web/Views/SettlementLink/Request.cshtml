@@ -1,0 +1,41 @@
+@model AMPay.Web.Controllers.SettlementRequestModel
+@{
+    Layout = "_PublicLayout";
+    ViewData["Title"] = "Settle your loan";
+}
+
+<div class="page-head">
+    @if (Model.LogoDataUri is not null)
+    {
+        <img src="@Model.LogoDataUri" alt="@Model.Lender logo" style="max-height:56px;max-width:220px;display:block;margin-bottom:.5rem;" />
+    }
+    <h1 style="font-size:1.35rem;">Settle loan @Model.LoanNumber</h1>
+    <p class="lede">
+        Hello @Model.FirstName. You may settle your loan with @Model.Lender at any time, free of charge.
+        Choose the date you want to settle on and you get your settlement statement straight away, with the exact amount
+        and a Pay now button. The amount is fixed for five business days.
+    </p>
+</div>
+
+@if (Model.Error is not null) { <div class="alert alert-error">@Model.Error</div> }
+
+<div class="card">
+    <div class="card-body">
+        @if (Model.CanSettle)
+        {
+            <form method="post" class="flex" style="gap:.75rem;align-items:flex-end;flex-wrap:wrap;">
+                @Html.AntiForgeryToken()
+                <div class="field" style="margin:0;">
+                    <label for="settlementDate">Settlement date</label>
+                    <input id="settlementDate" name="settlementDate" type="date" value="@Model.Today.ToString("yyyy-MM-dd")"
+                           min="@Model.Today.ToString("yyyy-MM-dd")" max="@Model.Today.AddDays(AMPay.Infrastructure.Contracts.SettlementService.MaxDaysAhead).ToString("yyyy-MM-dd")" />
+                </div>
+                <button type="submit" class="btn btn-primary btn-lg">Get my settlement statement</button>
+            </form>
+        }
+        else
+        {
+            <p>This loan is not being collected, so there is nothing to settle.</p>
+        }
+    </div>
+</div>

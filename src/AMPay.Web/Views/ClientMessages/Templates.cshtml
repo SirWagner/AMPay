@@ -1,0 +1,26 @@
+@model List<AMPay.Domain.Entities.MessageTemplate>
+<div class="page-head flex-between">
+    <div>
+        <h1>Client message wording</h1>
+        <p class="lede">The SMS texts and letters from the LoanFlow message plan. Words in {curly brackets} are filled in for each client.
+            A message with an empty field is never sent: it is held and you are alerted.</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline">Back to messages</a>
+</div>
+<div class="alert alert-warn">L4 (default notice), L5 (bureau notice) and L11 (after a death) must be approved by an attorney before going live.</div>
+<div class="card"><div class="table-wrap"><table class="data">
+    <thead><tr><th>Code</th><th>Message</th><th>When</th><th>Channel</th><th>Length</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var t in Model)
+    {
+        <tr>
+            <td><strong>@t.Code</strong></td>
+            <td>@t.Name @if (!t.Enabled) { <span class="badge badge-red">Off</span> }</td>
+            <td class="small">@t.When</td>
+            <td class="small">@(t.Channel == AMPay.Domain.Enums.MessageChannel.Letter ? "Registered mail / by hand" : t.Channel.ToString())</td>
+            <td class="small">@if (t.Channel == AMPay.Domain.Enums.MessageChannel.Sms) { @(t.Body.Length + " chars, about " + AMPay.Domain.Messaging.MessageFields.SmsParts(t.Body) + " part(s)") }</td>
+            <td><a asp-action="EditTemplate" asp-route-id="@t.Id" class="btn btn-outline btn-sm">Edit</a></td>
+        </tr>
+    }
+    </tbody>
+</table></div></div>

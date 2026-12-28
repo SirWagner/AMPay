@@ -118,9 +118,9 @@ public partial class ClientsController
         TempData[answer.Result == VerificationResult.Confirmed ? "Success" : "Error"] = answer.Result switch
         {
             VerificationResult.Confirmed => answer.Simulated
-                ? "Home Affairs check recorded (simulated - no provider is connected yet)."
-                : "Home Affairs confirms the client is alive.",
-            VerificationResult.Failed => "Home Affairs records this ID number as deceased. Do not go further.",
+                ? "Home Affairs check recorded (simulated). " + answer.Detail
+                : "Home Affairs confirms the client is alive. " + answer.Detail,
+            VerificationResult.Failed => (answer.Detail ?? "Home Affairs does not confirm this ID number.") + " Do not go further.",
             _ => answer.Detail ?? "Home Affairs could not be checked just now."
         };
         return RedirectToAction(nameof(GoodToGo), new { id });

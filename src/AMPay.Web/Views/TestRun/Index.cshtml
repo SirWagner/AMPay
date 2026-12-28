@@ -1,0 +1,83 @@
+@model AMPay.Web.Controllers.TestRunModel
+@{
+    var tenants = (List<Tenant>)ViewBag.Tenants;
+    var recent = (List<Loan>)ViewBag.Recent;
+}
+
+<div class="page-head">
+    <h1>eMandate test run</h1>
+    <p class="lede">Test system only. Creates clients with an approved loan, the quote accepted in the branch and the agreement recorded as signed, so each is ready for its eMandate. Every test client gets the same email, cell and bank account.</p>
+</div>
+
+<form asp-action="Index" method="post" class="card">
+    <div class="card-body">
+        <div class="form-grid">
+            <div class="field">
+                <label asp-for="TenantId">Business</label>
+                <select asp-for="TenantId">
+                    @foreach (var t in tenants)
+                    {
+                        <option value="@t.Id" selected="@(t.Name.StartsWith("GIC") || t.TradingName?.StartsWith("GIC") == true)">@(t.TradingName ?? t.Name) · Netcash @(t.NetcashAccountNumber ?? "not set")</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <label asp-for="Count">How many test loans</label>
+                <input asp-for="Count" type="number" min="1" max="5" />
+            </div>
+            <div class="field">
+                <label asp-for="ClientNumber"></label>
+                <input asp-for="ClientNumber" placeholder="e.g. 0001" />
+                <span class="hint small muted">Give this client the test loans, with their own email, cell and bank account. Leave empty to create test clients from the fields below.</span>
+            </div>
+            <div class="field"><label asp-for="Email"></label><input asp-for="Email" type="email" /></div>
+            <div class="field"><label asp-for="Cell"></label><input asp-for="Cell" type="tel" placeholder="082 123 4567" /></div>
+            <div class="field"><label asp-for="AccountHolder"></label><input asp-for="AccountHolder" /></div>
+            <div class="field"><label asp-for="BankName"></label><input asp-for="BankName" /></div>
+            <div class="field"><label asp-for="BranchCode"></label><input asp-for="BranchCode" inputmode="numeric" /></div>
+            <div class="field"><label asp-for="AccountNumber"></label><input asp-for="AccountNumber" inputmode="numeric" autocomplete="off" /></div>
+            <div class="field">
+                <label asp-for="AccountType"></label>
+                <select asp-for="AccountType" asp-items="Html.GetEnumSelectList<BankAccountType>()"></select>
+            </div>
+        </div>
+        <p class="small muted">The bank account is sent to Netcash on each eMandate. Netcash checks the business's own Netcash account: it must be one with loaded keys (53117132692 on staging).</p>
+    </div>
+    <div class="card-foot"><button type="submit" class="btn btn-primary">Create the test clients</button></div>
+</form>
+
+<div class="card">
+    <div class="card-head"><h3>Test loans</h3></div>
+    @if (recent.Count == 0)
+    {
+        <div class="empty">None yet.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead><tr><th>Loan</th><th>Client</th><th>Created</th><th>Debit order</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var l in recent)
+                    {
+                        <tr>
+                            <td><a asp-controller="Loans" asp-action="Details" asp-route-id="@l.Id">@l.LoanNumber</a></td>
+                            <td>@l.Client!.FirstName @l.Client.Surname</td>
+                            <td class="small muted">@l.CreatedUtc.AddHours(2).ToString("d MMM HH:mm")</td>
+                            <td>@(l.Mandate is null ? "-" : $"{l.Mandate.AccountReference} · {l.Mandate.Status}")</td>
+                            <td>
+                                @if (l.Mandate is null || AMPay.Web.Services.MandateGate.IsUnsignedEMandate(l.Mandate))
+                                {
+                                    <form asp-controller="EMandates" asp-action="Send" asp-route-loanId="@l.Id" method="post" style="margin:0;">
+                                        <input type="hidden" name="pinByEmail" value="true" />
+                                        <button type="submit" class="btn btn-outline btn-sm">@(l.Mandate is null ? "Send eMandate" : "Send again") (PIN by email)</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

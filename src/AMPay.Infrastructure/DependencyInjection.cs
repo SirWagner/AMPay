@@ -21,10 +21,14 @@ public static class DependencyInjection
     public static IServiceCollection AddAMPayInfrastructure(
         this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddDbContext<AppDbContext>(options =>
+        // Interceptors registered by the host (the web app's portal change tracker) join in.
+        services.AddDbContext<AppDbContext>((sp, options) =>
+        {
             options.UseSqlServer(
                 configuration.GetConnectionString("DefaultConnection"),
-                sql => sql.EnableRetryOnFailure()));
+                sql => sql.EnableRetryOnFailure());
+            options.AddInterceptors(sp.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>());
+        });
 
         services.Configure<NetcashOptions>(configuration.GetSection(NetcashOptions.SectionName));
 
@@ -39,7 +43,11 @@ public static class DependencyInjection
         // Screening before the credit check. Home Affairs has no provider yet, so the stub answers
         // (and says so). The AI statement assessment goes live when StatementAnalysis:ApiKey is set.
         services.AddScoped<ScreeningService>();
-        services.AddScoped<ILifeStatusVerifier, StubLifeStatusVerifier>();
+        // Home Affairs: Experian Realtime ID Verification once Experian:IdVerificationLive is on, else the stub.
+        services.AddScoped<ILifeStatusVerifier>(sp =>
+            sp.GetRequiredService<IOptions<AMPay.Infrastructure.Experian.ExperianOptions>>().Value.IsIdVerificationConfigured
+                ? ActivatorUtilities.CreateInstance<AMPay.Infrastructure.Experian.ExperianIdVerificationClient>(sp)
+                : ActivatorUtilities.CreateInstance<StubLifeStatusVerifier>(sp));
         services.Configure<StatementAnalysisOptions>(configuration.GetSection(StatementAnalysisOptions.SectionName));
         var statements = configuration.GetSection(StatementAnalysisOptions.SectionName).Get<StatementAnalysisOptions>()
                          ?? new StatementAnalysisOptions();
@@ -64,10 +72,16 @@ public static class DependencyInjection
                 "Messaging:UseStubs is false but no SMS or email provider is registered. " +
                 "Implement IMessageSender against the chosen provider and register it in AddAMPayInfrastructure.");
 
-        services.AddScoped<IMessageSender, OutboxMessageSender>();
+        // Email goes out through the business's mailbox once one is configured (Email section);
+        // SMS stays recorded-only until an SMS provider is chosen.
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        var email = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
+        if (email.IsConfigured) services.AddScoped<IMessageSender, SmtpMessageSender>();
+        else services.AddScoped<IMessageSender, OutboxMessageSender>();
         services.AddSingleton<IContractRenderer, MigraDocContractRenderer>();
         services.AddScoped<ContractService>();
         services.AddScoped<QuoteService>();
+        services.AddScoped<SettlementService>();
 
         services.AddSingleton<INetcashSecretStore, ConfigurationSecretStore>();
 
@@ -87,7 +101,12 @@ public static class DependencyInjection
                 services.AddScoped<INetcashDebiCheckService, LiveNetcashDebiCheckService>();
             else
                 services.AddScoped<INetcashDebiCheckService, StubNetcashDebiCheckService>();
-            services.AddScoped<INetcashDebitOrderService, StubNetcashDebitOrderService>();
+            // The eMandate (AddMandate) is live with DebiCheck: same debit order service key.
+            services.AddScoped<StubNetcashDebitOrderService>();
+            if (netcash.Live.DebiCheck)
+                services.AddScoped<INetcashDebitOrderService, LiveNetcashDebitOrderService>();
+            else
+                services.AddScoped<INetcashDebitOrderService>(sp => sp.GetRequiredService<StubNetcashDebitOrderService>());
             // Bank, ID and AVS checks: the live client answers its switched-on half and hands the
             // rest to the stub. It needs INetcashKeyProvider, which the web app registers.
             services.AddScoped<StubNetcashValidationService>();
@@ -101,9 +120,10 @@ public static class DependencyInjection
                 services.AddScoped<INetcashPayNowService, StubNetcashPayNowService>();
 
             if (netcash.Live.Risk)
-                services.AddScoped<ICreditBureauClient, NetcashRiskReportService>();
+                services.AddScoped<NetcashRiskReportService>();
             else
-                services.AddScoped<ICreditBureauClient, StubCreditBureauClient>();
+                services.AddScoped<StubCreditBureauClient>();
+            AddCreditBureau(services, configuration, netcash.Live.Risk);
         }
         else
         {
@@ -118,5 +138,20 @@ public static class DependencyInjection
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// The credit bureau: Netcash risk reports (or the stub), with Experian enquiries going straight to
+    /// Experian once Experian:Live is on and its username and password are loaded.
+    /// </summary>
+    private static void AddCreditBureau(IServiceCollection services, IConfiguration configuration, bool netcashRiskLive)
+    {
+        services.AddMemoryCache();
+        services.Configure<AMPay.Infrastructure.Experian.ExperianOptions>(configuration.GetSection(AMPay.Infrastructure.Experian.ExperianOptions.Section));
+        services.AddSingleton<AMPay.Infrastructure.Experian.ExperianNormalSearchClient>();
+        services.AddScoped<ICreditBureauClient>(sp => new AMPay.Infrastructure.Experian.RoutingCreditBureauClient(
+            netcashRiskLive ? sp.GetRequiredService<NetcashRiskReportService>() : sp.GetRequiredService<StubCreditBureauClient>(),
+            sp.GetRequiredService<IOptions<AMPay.Infrastructure.Experian.ExperianOptions>>().Value.IsConfigured
+                ? sp.GetRequiredService<AMPay.Infrastructure.Experian.ExperianNormalSearchClient>() : null));
     }
 }

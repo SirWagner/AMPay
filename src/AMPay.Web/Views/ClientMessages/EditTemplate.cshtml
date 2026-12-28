@@ -1,0 +1,41 @@
+@model AMPay.Domain.Entities.MessageTemplate
+@{
+    var fields = AMPay.Domain.Messaging.MessageTemplateDefaults.All.SelectMany(d => AMPay.Domain.Messaging.MessageFields.Names(d.Body + " " + d.Heading)).Distinct().OrderBy(x => x);
+    var sms = Model.Channel == AMPay.Domain.Enums.MessageChannel.Sms;
+}
+<div class="page-head flex-between">
+    <div><h1>@Model.Code: @Model.Name</h1><p class="lede">@Model.When</p></div>
+    <a asp-action="Templates" class="btn btn-outline">Back to wording</a>
+</div>
+<div class="card" style="max-width:52rem;"><div class="card-body">
+    <form asp-action="EditTemplate" method="post">
+        <input type="hidden" name="id" value="@Model.Id" />
+        @if (!sms)
+        {
+            <div class="field"><label>Heading</label><input name="heading" value="@Model.Heading" maxlength="300" /></div>
+        }
+        <div class="field">
+            <label>Text</label>
+            <textarea name="body" id="body" rows="@(sms ? 4 : 16)">@Model.Body</textarea>
+            @if (sms) { <span class="hint" id="len"></span> }
+            else { <span class="hint">Letters end with the sign-off, the signatory from Lending settings, and a footer with your NCR number.</span> }
+            <span class="hint">Fields: @string.Join(" ", fields.Select(f => "{" + f + "}"))</span>
+        </div>
+        <label class="check"><input type="checkbox" name="enabled" value="true" checked="@Model.Enabled" /> Send this message</label>
+        <div class="btn-row mt-1"><button class="btn btn-primary">Save</button></div>
+    </form>
+    <form asp-action="ResetTemplate" method="post" class="mt-1" onsubmit="return confirm('Put back the standard wording?');">
+        <input type="hidden" name="id" value="@Model.Id" /><button class="btn btn-outline btn-sm">Reset to standard wording</button>
+    </form>
+</div></div>
+@if (sms)
+{
+<script>
+    (function () {
+        var b = document.getElementById('body'), l = document.getElementById('len');
+        function parts(s) { var u = /[^\x00-\x7F£¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ¤¡ÄÖÑÜ§¿äöñüà€]/.test(s), one = u ? 70 : 160, many = u ? 67 : 153; return s.length <= one ? 1 : Math.ceil(s.length / many); }
+        function upd() { l.textContent = b.value.length + ' characters before the fields are filled in, about ' + parts(b.value) + ' SMS part(s). Fields usually make it longer.'; }
+        b.addEventListener('input', upd); upd();
+    })();
+</script>
+}

@@ -63,7 +63,7 @@ public class LiveNetcashValidationService : INetcashValidationService
             El("BankAccountNumber", request.AccountNumber) +
             El("BranchCode", request.BranchCode) +
             El("BankAccountType", AvsAccountType(request.AccountType)) +
-            El("EnquiryName", "") +
+            El("EnquiryName", EnquiryName(request)) +
             El("Initials", request.Initials ?? "") +
             El("IdNumber", isId ? request.IdNumber! : request.CompanyRegistrationNumber ?? "") +
             El("IsIdNumber", isId ? "true" : "false") +
@@ -80,6 +80,14 @@ public class LiveNetcashValidationService : INetcashValidationService
         _log.LogInformation("Netcash AVS for branch {Branch}: {Outcome}.", request.BranchCode,
             result.Success ? (result.Data!.AnswerPending ? "answer pending" : $"account valid = {result.Data.AccountExists?.ToString() ?? "unknown"}") : result.Message);
         return result;
+    }
+
+    /// <summary>EnquiryName: the account holder's full name (Netcash checks at least 3 characters).</summary>
+    public static string EnquiryName(AvsRequest r)
+    {
+        var name = !string.IsNullOrWhiteSpace(r.AccountHolderName) ? r.AccountHolderName! : $"{r.Initials} {r.Surname}";
+        name = Regex.Replace(name.Trim(), @"\s+", " ");
+        return name.Length > 50 ? name[..50] : name;
     }
 
     public static NetcashResult<AvsResponse> ParseAvs(string xml)
@@ -112,8 +120,24 @@ public class LiveNetcashValidationService : INetcashValidationService
             AccountAcceptsCredits = M("AcceptsCredits"),
             Reference = r.Element(n + "FileToken")?.Value.Trim() is { Length: > 0 } token ? token : null,
             AnswerPending = string.Equals(r.Element(n + "OfflineRequest")?.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase),
-            Messages = messages
+            Messages = messages,
+            ErrorCode = r.Element(n + "ErrorCode")?.Value.Trim() is { Length: > 0 } ec ? ec : null
         };
+
+        // Netcash answers 000 when the bank was asked; anything else returns no match fields at all.
+        if (avs.ErrorCode is { } code && code != "000" && !avs.AnswerPending)
+            return new NetcashResult<AvsResponse>
+            {
+                Success = false,
+                Code = code,
+                Message = code switch
+                {
+                    "100" => "Netcash refused the key for the bank account check (code 100). AVS may need the business's Risk Reports key.",
+                    "203" => "Netcash says the ID number, account number, branch code or account type is not valid (code 203)" + (messages.Count > 0 ? ": " + string.Join("; ", messages) : "."),
+                    _ => $"Netcash could not run the bank account check (code {code})" + (messages.Count > 0 ? ": " + string.Join("; ", messages) : ".")
+                },
+                Data = avs
+            };
 
         // Nothing answered and only messages back: Netcash refused the query (bad key, bad input).
         var anything = avs.AccountExists is not null || avs.IdNumberMatches is not null || avs.AccountAcceptsDebits is not null;

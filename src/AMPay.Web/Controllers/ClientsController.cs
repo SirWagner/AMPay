@@ -754,13 +754,14 @@ public partial class ClientsController : Controller
             serviceKey: string.Empty, // resolved inside the live client from the tenant key
             new AvsRequest
             {
-                AccountReference = client.ClientNumber,
+                AccountReference = AMPay.Domain.Portal.NetcashReference.Clean(client.ClientNumber),
                 AccountNumber = account.AccountNumber,
                 BranchCode = account.BranchCode,
                 AccountType = account.AccountType,
                 IdNumber = client.IsSaIdNumber ? client.IdNumber : null,
                 Initials = client.FirstName.Length > 0 ? client.FirstName[..1] : null,
-                Surname = client.Surname
+                Surname = client.Surname,
+                AccountHolderName = string.IsNullOrWhiteSpace(account.AccountHolderName) ? $"{client.FirstName} {client.Surname}" : account.AccountHolderName
             });
 
         if (result.Success && result.Data is not null)
@@ -993,7 +994,7 @@ public partial class ClientsController : Controller
         await _db.SaveChangesAsync();
 
         TempData["Success"] = "Other details saved.";
-        return RedirectToAction(nameof(GoodToGo), new { id = client.Id });
+        return RedirectToAction(nameof(References), new { id = client.Id });
     }
 
     // ------------------------------------------------------------- credit check
@@ -1026,15 +1027,10 @@ public partial class ClientsController : Controller
     {
         var client = await LoadClientAsync(id, c => c.CreditEnquiries);
         if (client is null) return NotFound();
+        await _db.Entry(client).Collection(c => c.Addresses).LoadAsync();
 
-        // The bureau report is paid for, so it is the final check: only a client the lender's
-        // own screening has passed (or an administrator has let through) gets one.
-        var screening = await _screening.EvaluateAsync(id, ScreeningTrigger.DetailsChanged, User.Identity?.Name);
-        if (screening?.AllowsCreditCheck != true)
-        {
-            TempData["Error"] = "The credit check is the final check. The client must be Good to go first.";
-            return RedirectToAction(nameof(GoodToGo), new { id });
-        }
+        // Good to go is information for the lender, not a gate: the credit check may run whatever it says.
+        await _screening.EvaluateAsync(id, ScreeningTrigger.DetailsChanged, User.Identity?.Name);
 
         if (!consent)
         {
@@ -1050,7 +1046,7 @@ public partial class ClientsController : Controller
             reasonCode = CreditCheckReasons.CreditApplication;
 
         var result = await _bureau.SubmitAsync(new CreditCheckRequest(
-            client.ClientNumber, client.IdNumber, client.Surname, client.FirstName, bureau, reasonCode));
+            client.ClientNumber, client.IdNumber, client.Surname, client.FirstName, bureau, reasonCode, SubjectOf(client)));
 
         var enquiry = new ClientCreditEnquiry
         {
@@ -1096,6 +1092,30 @@ public partial class ClientsController : Controller
         return File(stream, "application/pdf");
     }
 
+    /// <summary>The client's details a direct bureau enquiry (Experian) needs: gender, birth date, physical address, cell.</summary>
+    public static CreditCheckSubject SubjectOf(Client client)
+    {
+        var home = client.Addresses.FirstOrDefault(a => a.AddressType == AddressType.Physical) ?? client.Addresses.FirstOrDefault();
+        var gender = client.Gender?.Trim().ToUpperInvariant() switch
+        {
+            "MALE" or "M" => 'M',
+            "FEMALE" or "F" => 'F',
+            _ => AMPay.Domain.Validation.SaIdNumber.IsValid(client.IdNumber) && client.IdNumber.Length == 13
+                ? (client.IdNumber[6] >= '5' ? 'M' : 'F') : (char?)null
+        };
+        var place = new[] { home?.Suburb, home?.City }.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        return new CreditCheckSubject(
+            gender,
+            client.DateOfBirth,
+            client.MiddleNames,
+            home?.Line1,
+            !string.IsNullOrWhiteSpace(home?.Line2) ? home!.Line2 : place.FirstOrDefault(),
+            !string.IsNullOrWhiteSpace(home?.Line2) ? place.FirstOrDefault() : place.Skip(1).FirstOrDefault(),
+            home?.Province,
+            home?.PostalCode,
+            client.Addresses.Select(a => a.MobileNumber).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)));
+    }
+
     /// <summary>Asks Netcash for the report once; stores it when it is in.</summary>
     private async Task CollectReportAsync(Client client, ClientCreditEnquiry enquiry)
     {
@@ -1109,9 +1129,10 @@ public partial class ClientsController : Controller
         {
             var stored = await _store.SaveAsync(client.TenantId, client.Id, $"credit-report-{enquiry.Bureau}.pdf", new MemoryStream(pdf));
             enquiry.ReportPointer = stored.StoragePath;
+            enquiry.Score ??= _bureau.ScoreFor(enquiry.EnquiryReference!);
             enquiry.ReportReceivedUtc = DateTime.UtcNow;
             enquiry.Status = CreditEnquiryStatus.ReportReceived;
-            enquiry.Outcome = "Report received";
+            enquiry.Outcome = enquiry.Score is { } score ? $"Report received. Compuscore {score}." : "Report received";
         }
         else
         {
@@ -1343,6 +1364,11 @@ public partial class ClientsController : Controller
         ViewBag.RecentNotes = await _db.ClientNotes.AsNoTracking()
             .Where(n => n.ClientId == id).OrderByDescending(n => n.CreatedUtc).Take(4).ToListAsync();
 
+        var publisher = HttpContext.RequestServices.GetRequiredService<AMPay.Web.Services.ClientPortalPublisher>();
+        ViewBag.PortalConfigured = publisher.IsConfigured;
+        ViewBag.MandateGates = await AMPay.Web.Services.MandateGate.WaitingAsync(_db, client.Id);
+        ViewBag.PortalLink = AccountLinkFor(publisher, client.TenantId);
+
         await PopulateWizardAsync(id);
         return View(client);
     }
@@ -1421,7 +1447,83 @@ public partial class ClientsController : Controller
         return created;
     }
 
+    /// <summary>The client asked not to get birthday and milestone messages (or asked for them again).</summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.TenantAdministration)]
+    public async Task<IActionResult> MilestoneMessages(Guid id, bool off)
+    {
+        var client = await LoadClientAsync(id);
+        if (client is null) return NotFound();
+        client.MilestoneMessagesOff = off;
+        if (off)
+        {
+            var milestone = AMPay.Domain.Messaging.MessageTemplateDefaults.Milestone.ToList();
+            foreach (var m in await _db.ClientMessages.Where(m => m.ClientId == id && milestone.Contains(m.Code) &&
+                         (m.Status == ClientMessageStatus.Scheduled || m.Status == ClientMessageStatus.Held)).ToListAsync())
+            {
+                m.Status = ClientMessageStatus.Cancelled;
+                m.Note = "Cancelled: the client turned off birthday and milestone messages.";
+            }
+        }
+        await _db.SaveChangesAsync();
+        TempData["Success"] = off ? "Birthday and milestone messages turned off for this client." : "Birthday and milestone messages turned on.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    /// <summary>
+    /// Records a death: every message and all collection stop for good, each loan being collected
+    /// is paused, and the letter to the executor (L11) is prepared for a person to check.
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Policy = AppPolicies.TenantAdministration)]
+    public async Task<IActionResult> RecordDeath(Guid id, DateTime? deceasedOn, string? executorName, string? executorEmail, string? executorAddress)
+    {
+        var client = await LoadClientAsync(id);
+        if (client is null) return NotFound();
+        var today = AMPay.Domain.Reporting.Sast.DateOf(DateTime.UtcNow);
+        if (deceasedOn is null || deceasedOn.Value.Date > today)
+        {
+            TempData["Error"] = "Enter the date of death (not in the future).";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        static string? Clean(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim()[..Math.Min(s.Trim().Length, max)];
+        client.DeceasedOn = deceasedOn.Value.Date;
+        client.ExecutorName = Clean(executorName, 200);
+        client.ExecutorEmail = Clean(executorEmail, 254);
+        client.ExecutorAddress = Clean(executorAddress, 300);
+
+        foreach (var m in await _db.ClientMessages.Where(m => m.ClientId == id &&
+                     (m.Status == ClientMessageStatus.Scheduled || m.Status == ClientMessageStatus.Held ||
+                      m.Status == ClientMessageStatus.ToPost || m.Status == ClientMessageStatus.WaitingForProvider)).ToListAsync())
+        {
+            m.Status = ClientMessageStatus.Cancelled;
+            m.Note = "Cancelled: the client has died.";
+        }
+
+        var loans = await _db.Loans.Where(l => l.ClientId == id && l.Status == LoanStatus.Disbursed).ToListAsync();
+        foreach (var l in loans)
+        {
+            l.CollectionHold = CollectionHold.Deceased;
+            l.CollectionHoldNote = "Client died " + client.DeceasedOn.Value.ToString("d MMM yyyy") + ". Refer to a person; credit life claim.";
+            l.CollectionHoldUtc = DateTime.UtcNow;
+        }
+        await _db.SaveChangesAsync();
+
+        var messages = HttpContext.RequestServices.GetRequiredService<ClientMessageService>();
+        foreach (var l in loans)
+            await messages.QueueAsync(client.Id, l.Id, "L11", $"L11:{l.Id}");
+        await _db.SaveChangesAsync();
+
+        TempData["Warning"] = loans.Count == 0
+            ? "Recorded as deceased. All messages are stopped."
+            : $"Recorded as deceased. Collection is paused on {loans.Count} loan(s) and the letter to the executor is waiting under Client messages for you to check.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     private async Task<Client?> LoadClientAsync(
+
         Guid id, params System.Linq.Expressions.Expression<Func<Client, object?>>[] includes)
     {
         IQueryable<Client> query = _db.Clients;
@@ -1451,6 +1553,12 @@ public partial class ClientsController : Controller
 
     private async Task PopulateWizardAsync(Guid clientId, OnboardingStep? step = null)
     {
+        if (await BuildWizardAsync(_db, _screening, clientId, step) is { } wizard) ViewBag.Wizard = wizard;
+    }
+
+    /// <summary>The onboarding side menu for one client: which steps are done. Shared with the Documents page.</summary>
+    internal static async Task<WizardContext?> BuildWizardAsync(AppDbContext _db, ScreeningService _screening, Guid clientId, OnboardingStep? step = null)
+    {
         var client = await _db.Clients
             .AsNoTracking()
             .Include(c => c.Employment)
@@ -1461,7 +1569,7 @@ public partial class ClientsController : Controller
             .Include(c => c.Documents)
             .FirstOrDefaultAsync(c => c.Id == clientId);
 
-        if (client is null) return;
+        if (client is null) return null;
 
         var done = new HashSet<OnboardingStep> { OnboardingStep.General };
         if (client.Employment is not null) done.Add(OnboardingStep.Employment);
@@ -1469,13 +1577,15 @@ public partial class ClientsController : Controller
         if (client.BankAccounts.Count > 0) done.Add(OnboardingStep.Banking);
         if (client.Addresses.Count > 0) done.Add(OnboardingStep.Address);
         if (client.OtherDetails is not null) done.Add(OnboardingStep.OtherDetails);
-        if (await _db.ClientPhotos.AnyAsync(p => p.ClientId == clientId)) done.Add(OnboardingStep.Photo);
+        var photoTaken = await _db.ClientPhotos.Where(p => p.ClientId == clientId).Select(p => (DateTime?)p.CapturedUtc).FirstOrDefaultAsync();
+        if (photoTaken is not null) done.Add(OnboardingStep.Photo);
         if (await _db.ClientCreditEnquiries.AnyAsync(e => e.ClientId == clientId && e.Status == CreditEnquiryStatus.ReportReceived))
             done.Add(OnboardingStep.CreditCheck);
         if (await _db.ClientBudgets.AnyAsync(b => b.ClientId == clientId && b.Amount > 0 && b.Kind != BudgetLineKind.PayslipDeduction))
             done.Add(OnboardingStep.Budgets);
         if (await _db.ClientNotes.AnyAsync(n => n.ClientId == clientId)) done.Add(OnboardingStep.Notes);
-        if ((await _screening.LatestAsync(clientId))?.AllowsCreditCheck == true) done.Add(OnboardingStep.GoodToGo);
+        if (await _db.ClientReferences.AnyAsync(r => r.ClientId == clientId)) done.Add(OnboardingStep.References);
+        if (await _screening.LatestAsync(clientId) is not null) done.Add(OnboardingStep.GoodToGo);
 
         // Documents count as done only once the required ones are actually accepted -
         // uploading a file is not the same as having it pass.
@@ -1483,13 +1593,18 @@ public partial class ClientsController : Controller
                 d.DocumentType == t && d.ReviewStatus == DocumentReviewStatus.Approved)))
             done.Add(OnboardingStep.Documents);
 
-        ViewBag.Wizard = new WizardContext
+        return new WizardContext
         {
             ClientId = client.Id,
             ClientNumber = client.ClientNumber,
             ClientName = $"{client.FirstName} {client.Surname}".Trim(),
             CurrentStep = step ?? OnboardingStep.General,
-            CompletedSteps = done
+            CompletedSteps = done,
+            Status = client.Status,
+            PhotoTicks = photoTaken?.Ticks,
+            CanRaiseLoan = ClientStatusInfo.CanBorrow(client.Status)
+                && client.Documents.Any(d => d.DocumentType == DocumentType.IdDocument && d.ReviewStatus == DocumentReviewStatus.Approved)
+                && client.Documents.Any(d => d.DocumentType == DocumentType.Payslip && d.ReviewStatus == DocumentReviewStatus.Approved)
         };
     }
 

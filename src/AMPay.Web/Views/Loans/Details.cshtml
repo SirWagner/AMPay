@@ -10,6 +10,13 @@
     var hasLiveMandate = Model.Mandate is not null &&
                          !AMPay.Web.Controllers.MandatesController.IsDeadMandate(Model.Mandate.Status);
 
+    var gate = (AMPay.Web.Services.MandateGate)ViewBag.MandateGate;
+    var debiCheckProblem = (string?)ViewBag.DebiCheckProblem;
+    var pendingDebiCheck = (DebiCheckMandate?)ViewBag.PendingDebiCheck;
+    var signedEMandate = Model.Mandate is { MandateType: MandateType.NetcashEMandate, Status: MandateStatus.Authenticated };
+    var byDebiCheck = Model.Mandate is { Status: MandateStatus.Authenticated } && Model.Mandate.MandateType != MandateType.NetcashEMandate;
+    var payOutProblem = (string?)ViewBag.PayOutProblem;
+
     string Who(string? id) => id is not null && names.TryGetValue(id, out var n) ? n : "unknown";
     string Pct(decimal f, int dp = 2) => (f * 100m).ToString("N" + dp) + "%";
     string R(decimal v) => "R " + v.ToString("N2");
@@ -196,37 +203,93 @@ else if (Model.Status == LoanStatus.Approved)
                 Approved by @Who(Model.DecidedByUserId) on @Model.DecidedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm").
             </p>
             <ol class="steps">
+                <li>Send the quote and agreement: one link by email. The client accepts the quote, then signs the agreement on the same page.@(gate.QuoteAccepted ? " Quote accepted." : "")@(gate.AgreementSigned ? " Agreement signed." : "")</li>
                 <li>
-                    @if (!hasLiveMandate)
-                    {
-                        <text>Originate the DebiCheck mandate for @R(Model.FirstInstalment) so the client can authenticate it.</text>
-                    }
-                    else
-                    {
-                        <text>DebiCheck mandate originated &mdash;
-                            <a asp-controller="Mandates" asp-action="Details" asp-route-id="@Model.MandateId">view it</a>.</text>
-                    }
+                    Send the eMandate; the client signs it with a PIN.
+                    @if (signedEMandate || byDebiCheck) { <text>Signed.</text> }
+                    else if (hasLiveMandate) { <text><a asp-controller="Mandates" asp-action="Details" asp-route-id="@Model.MandateId">Waiting for the client</a>.</text> }
                 </li>
-                <li>Issue the contract and send it to the client with the mandate. Wait for it to show as signed.</li>
+                <li>
+                    Request DebiCheck for @R(Model.FirstInstalment); the client approves it in their banking app.
+                    @if (byDebiCheck) { <text><a asp-controller="Mandates" asp-action="Details" asp-route-id="@Model.MandateId">Approved</a>.</text> }
+                    else if (pendingDebiCheck is not null) { <text><a asp-controller="Mandates" asp-action="Details" asp-route-id="@pendingDebiCheck.Id">Waiting at the bank</a>.</text> }
+                </li>
                 <li>Pay the loan amount of @R(Model.Principal) to the client.</li>
                 <li>Mark the loan as disbursed.</li>
             </ol>
         </div>
         <div class="card-foot">
-            @if (!hasLiveMandate && canCapture)
+            @if (!hasLiveMandate && canCapture && !gate.Ready)
+            {
+                <span class="muted small">@gate.Problem</span>
+            }
+            @if (canCapture && gate.Ready && AMPay.Web.Services.MandateGate.IsUnsignedEMandate(Model.Mandate))
+            {
+                <form asp-controller="EMandates" asp-action="Send" asp-route-loanId="@Model.Id" method="post" style="display:inline"
+                      onsubmit="return confirm('Send a new eMandate? It replaces the one the client has not signed.');">
+                    <button type="submit" class="btn btn-outline">Send eMandate again</button>
+                </form>
+            }
+            @if (canCapture && debiCheckProblem is null)
             {
                 <a asp-controller="Mandates" asp-action="Create"
                    asp-route-clientId="@Model.ClientId" asp-route-loanId="@Model.Id"
-                   class="btn btn-primary">Originate DebiCheck mandate</a>
+                   class="btn btn-primary">Request DebiCheck</a>
             }
-            @if (canDecide)
+            @if (!hasLiveMandate && canCapture && gate.Ready)
+            {
+                <form asp-controller="EMandates" asp-action="Send" asp-route-loanId="@Model.Id" method="post" style="display:inline"
+                      onsubmit="return confirm('Send a Netcash eMandate? The client signs it in their app with a PIN Netcash sends to their cell, and it goes onto the debit order masterfile.');">
+                    <button type="submit" class="btn btn-primary">Send eMandate</button>
+                    <label class="small" style="margin-left:6px;"><input type="checkbox" name="pinByEmail" value="true" /> PIN by email</label>
+                </form>
+                <a asp-controller="EMandates" asp-action="Setup" class="small">eMandate setup</a>
+            }
+            @if (canDecide && payOutProblem is null)
             {
                 <form asp-action="Disburse" asp-route-id="@Model.Id" method="post" style="display:inline">
                     @Html.AntiForgeryToken()
                     <button type="submit" class="btn btn-navy">Mark as disbursed</button>
                 </form>
             }
+            else if (canDecide)
+            {
+                <button type="button" class="btn btn-navy" disabled title="@payOutProblem">Mark as disbursed</button>
+            }
         </div>
+        @if (payOutProblem is not null)
+        {
+            <div class="card-body" id="pay-out-blocked">
+                <div class="alert alert-warn mb-0"><strong>Pay-out is blocked.</strong> @payOutProblem</div>
+                @if (canDecide)
+                {
+                    <details style="margin-top:10px;">
+                        <summary class="small">Pay out anyway, as a manager's exception</summary>
+                        <div class="alert alert-error" style="margin-top:8px;">
+                            <strong>Warning: high risk.</strong> The client's bank has not approved a DebiCheck for this loan.
+                            Once the money is paid out, nothing makes the client approve it, and the instalments may never be collected.
+                            Your name, the time and your reason are recorded on the loan and in the notifications.
+                        </div>
+                        <form asp-action="Disburse" asp-route-id="@Model.Id" method="post"
+                              onsubmit="return confirm('Pay out @Model.LoanNumber WITHOUT an approved DebiCheck? This is recorded as a manager exception.');">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="payOutException" value="true" />
+                            <div class="field">
+                                <label for="exceptionReason">Reason for the exception (at least @AMPay.Web.Services.MandateGate.MinExceptionReasonLength characters)</label>
+                                <textarea id="exceptionReason" name="exceptionReason" rows="2" maxlength="500" required
+                                          minlength="@AMPay.Web.Services.MandateGate.MinExceptionReasonLength"
+                                          placeholder="For example: client pays by EFT from their salary account; approved by the credit manager."></textarea>
+                            </div>
+                            <label class="small" style="display:block;margin:8px 0;">
+                                <input type="checkbox" name="acceptRisk" value="true" required />
+                                I understand the risk and accept responsibility for paying out without an approved DebiCheck.
+                            </label>
+                            <button type="submit" class="btn btn-danger">Pay out without DebiCheck</button>
+                        </form>
+                    </details>
+                }
+            </div>
+        }
     </div>
 }
 else if (Model.Status is LoanStatus.Declined)
@@ -238,26 +301,80 @@ else if (Model.Status is LoanStatus.Declined)
 }
 else if (Model.Status is LoanStatus.Disbursed)
 {
+    @if (Model.PaidOutWithoutDebiCheck)
+    {
+        <div class="alert @(byDebiCheck ? "alert-info" : "alert-warn")" id="pay-out-exception">
+            <strong>Paid out without an approved DebiCheck</strong> (manager exception by @Who(Model.DisbursedByUserId)
+            on @Model.DisbursedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm")). Reason: <em>@Model.PayOutExceptionReason</em>
+            @if (byDebiCheck) { <text>The DebiCheck has since been approved.</text> }
+            else { <text><br />Get the DebiCheck approved as soon as possible: until then nothing guarantees the instalments can be collected.</text> }
+        </div>
+    }
     <div class="alert alert-success">
         Disbursed on @Model.DisbursedUtc?.ToLocalTime().ToString("dd MMM yyyy").
         @if (!hasLiveMandate)
         {
-            <text>No DebiCheck mandate is linked yet &mdash; instalments cannot be collected until one is.</text>
-            @if (canCapture)
-            {
-                <a asp-controller="Mandates" asp-action="Create"
-                   asp-route-clientId="@Model.ClientId" asp-route-loanId="@Model.Id">Originate it now</a>
-            }
+            <text>No debit order on this loan yet &mdash; instalments cannot be collected until the client signs the eMandate.</text>
+            @if (!gate.Ready) { <text>@gate.Problem</text> }
         }
         else
         {
-            <text><a asp-controller="Mandates" asp-action="Details" asp-route-id="@Model.MandateId">View the DebiCheck mandate</a>.</text>
+            <text>Collected by <a asp-controller="Mandates" asp-action="Details" asp-route-id="@Model.MandateId">@(Model.Mandate!.MandateType == MandateType.NetcashEMandate ? "eMandate" : "DebiCheck") @Model.Mandate.AccountReference</a> (@Model.Mandate.Status).</text>
+            @if (pendingDebiCheck is not null)
+            {
+                <text>DebiCheck <a asp-controller="Mandates" asp-action="Details" asp-route-id="@pendingDebiCheck.Id">waiting at the client's bank</a>.</text>
+            }
         }
     </div>
+
+    @if (ViewBag.Account is AMPay.Web.Models.AccountTodayPanel accountPanel)
+    {
+        <partial name="_AccountToday" model="accountPanel" />
+    }
+
+    @* The debit order can still be set up after pay-out: eMandate first, then DebiCheck. *@
+    @if (canCapture && !byDebiCheck)
+    {
+        <div class="card" id="debit-order">
+            <div class="card-head"><h3>Debit order</h3></div>
+            <div class="card-body">
+                <p class="small mb-0">
+                    eMandate: @(signedEMandate ? "signed." : AMPay.Web.Services.MandateGate.IsUnsignedEMandate(Model.Mandate) ? "sent, waiting for the client to sign." : "not sent yet.")
+                    DebiCheck: @(pendingDebiCheck is not null ? "waiting at the client's bank." : "not requested yet.")
+                    @if (!gate.Ready) { <br /><span class="muted">@gate.Problem</span> }
+                    else if (debiCheckProblem is not null && signedEMandate) { <br /><span class="muted">@debiCheckProblem</span> }
+                </p>
+            </div>
+            <div class="card-foot">
+                @if (gate.Ready && AMPay.Web.Services.MandateGate.IsUnsignedEMandate(Model.Mandate))
+                {
+                    <form asp-controller="EMandates" asp-action="Send" asp-route-loanId="@Model.Id" method="post" style="display:inline"
+                          onsubmit="return confirm('Send a new eMandate? It replaces the one the client has not signed.');">
+                        <button type="submit" class="btn btn-outline">Send eMandate again</button>
+                        <label class="small" style="margin-left:6px;"><input type="checkbox" name="pinByEmail" value="true" /> PIN by email</label>
+                    </form>
+                }
+                else if (gate.Ready && !hasLiveMandate)
+                {
+                    <form asp-controller="EMandates" asp-action="Send" asp-route-loanId="@Model.Id" method="post" style="display:inline"
+                          onsubmit="return confirm('Send a Netcash eMandate? The client signs it in their app with a PIN Netcash sends to their cell, and it goes onto the debit order masterfile.');">
+                        <button type="submit" class="btn btn-primary">Send eMandate</button>
+                        <label class="small" style="margin-left:6px;"><input type="checkbox" name="pinByEmail" value="true" /> PIN by email</label>
+                    </form>
+                }
+                @if (debiCheckProblem is null)
+                {
+                    <a asp-controller="Mandates" asp-action="Create" asp-route-clientId="@Model.ClientId" asp-route-loanId="@Model.Id"
+                       class="btn btn-primary">Request DebiCheck</a>
+                }
+            </div>
+        </div>
+    }
 }
 
 <partial name="_LoanQuote" model="(LoanQuotesPanel)ViewBag.Quotes" />
 <partial name="_LoanContracts" model="(LoanContractsPanel)ViewBag.Contracts" />
+<partial name="_LoanSettlement" model="Model" />
 
 @if (canCapture && (Model.Status is LoanStatus.PendingApproval or LoanStatus.Approved))
 {

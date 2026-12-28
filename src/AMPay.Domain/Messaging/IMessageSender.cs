@@ -14,7 +14,11 @@ public record OutgoingMessage(
     string? Subject = null,
     Guid? TenantId = null,
     string? Context = null,
-    string? AuditBody = null);
+    string? AuditBody = null,
+    IReadOnlyList<MessageAttachment>? Attachments = null);
+
+/// <summary>A file sent with an email (the agreement PDF, for example). SMS ignores it.</summary>
+public record MessageAttachment(string FileName, string ContentType, byte[] Content);
 
 public record SendResult(bool Delivered, MessageStatus Status, string? Error = null);
 

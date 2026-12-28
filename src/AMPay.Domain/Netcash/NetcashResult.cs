@@ -32,6 +32,8 @@ public class NetcashResult<T>
 public static class NetcashCodes
 {
     public const string Success = "000";
+    /// <summary>Ours, not Netcash's: the call went out but no answer came back (time-out or dropped connection).</summary>
+    public const string NoAnswer = "NOANSWER";
     public const string Authenticated = "001";
     public const string AuthenticationFailure = "100";
     public const string DateFormatError = "101";

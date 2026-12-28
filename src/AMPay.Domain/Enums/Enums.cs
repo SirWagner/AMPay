@@ -233,7 +233,9 @@ public enum QuoteAcceptanceMethod
     /// <summary>On the quote page, with a PIN sent to the client's cell.</summary>
     OnlineOtp = 1,
     /// <summary>In the branch, recorded by staff.</summary>
-    InBranch = 2
+    InBranch = 2,
+    /// <summary>On the page the emailed (or SMSed) link opens; the private link is the authentication.</summary>
+    EmailLink = 3
 }
 
 /// <summary>How a contract was signed.</summary>
@@ -243,7 +245,9 @@ public enum SignatureMethod
     /// <summary>One-time code to the client's cell, then accepted online.</summary>
     OnlineOtp = 1,
     /// <summary>Signed on paper; a scan uploaded by staff.</summary>
-    UploadedSignedCopy = 2
+    UploadedSignedCopy = 2,
+    /// <summary>Signed on the page the client's private link opens: typed name, ID number and a tick.</summary>
+    EmailLink = 3
 }
 
 /// <summary>
@@ -264,7 +268,28 @@ public enum ContractTemplateKind
 public enum MessageChannel
 {
     Sms = 0,
-    Email = 1
+    Email = 1,
+    /// <summary>A printed letter: registered mail or by hand.</summary>
+    Letter = 2
+}
+
+public enum ClientMessageStatus
+{
+    /// <summary>Waiting for its time or the next allowed sending hours.</summary>
+    Scheduled = 0,
+    /// <summary>A field is empty, or the rules hold it (loan overdue for a birthday message). A person is alerted.</summary>
+    Held = 1,
+    /// <summary>SMS ready, but no SMS provider is connected yet.</summary>
+    WaitingForProvider = 2,
+    Sent = 3,
+    Failed = 4,
+    Cancelled = 5,
+    /// <summary>A letter to print and post by registered mail or deliver by hand.</summary>
+    ToPost = 6,
+    Posted = 7,
+    Delivered = 8,
+    /// <summary>Must be checked by a person before it goes (the letter after a death).</summary>
+    ToReview = 9
 }
 
 public enum MessageStatus
@@ -285,12 +310,27 @@ public enum BatchStatus { Draft = 0, Uploaded = 1, ReportRequested = 2, Successf
 /// Credit package tier. Pricing and limits hang off this - see <c>CreditPackage</c>.
 /// The tier itself is just a label; every number that matters is configured per tenant.
 /// </summary>
+/// <summary>
+/// The package kind. The first three keep their old numbers (Regular, Gold, Premium) so existing
+/// packages become Short Term, Long Term and Business Loans without a data change.
+/// </summary>
 public enum CreditTier
 {
     Regular = 0,
     Gold = 1,
-    Premium = 2
+    Premium = 2,
+    VehicleAsset = 3,
+    Home = 4
 }
+
+/// <summary>How interest runs by the day: a monthly rate over the days in each month, or a yearly rate over 365.</summary>
+public enum InterestMethod { MonthlyByDays = 0, AnnualBy365 = 1 }
+
+/// <summary>Why automatic collection messages and charges are stopped on a loan: a person takes over.</summary>
+public enum CollectionHold { None = 0, DebtReview = 1, Dispute = 2, WithAttorneys = 3, Deceased = 4 }
+
+/// <summary>A charge added to a loan by a person or an event, outside the schedule.</summary>
+public enum LoanChargeKind { DefaultLetter = 0, CollectionCost = 1 }
 
 /// <summary>
 /// Loan lifecycle. A loan is quoted and only becomes collectable once it is disbursed and
@@ -365,7 +405,9 @@ public enum CollectionChannel
     /// <summary>A Netcash Pay Now checkout (card, Instant EFT, PayShap and so on).</summary>
     PayNow = 1,
     /// <summary>Cash, EFT into the lender's account or anything else recorded by hand.</summary>
-    Manual = 2
+    Manual = 2,
+    /// <summary>An ordinary debit order against a signed eMandate (Netcash TwoDay batch).</summary>
+    DebitOrder = 3
 }
 
 public enum CollectionStatus

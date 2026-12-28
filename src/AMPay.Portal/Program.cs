@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Threading.RateLimiting;
 using AMPay.Domain.Credit;
 using AMPay.Portal.Controllers;
@@ -12,6 +13,14 @@ System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
 System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = culture;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Sign-in cookies survive deploys and restarts: one fixed application name (not the install
+// path, which can change per deploy) and, on Azure, keys kept in the persistent HOME share.
+{
+    var dataProtection = builder.Services.AddDataProtection().SetApplicationName("AMPay.Portal");
+    if (Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME") is not null && Environment.GetEnvironmentVariable("HOME") is { Length: > 0 } home)
+        dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(home, "data-protection-keys", "AMPay.Portal")));
+}
 
 builder.Services.Configure<PortalOptions>(builder.Configuration.GetSection(PortalOptions.SectionName));
 var portal = builder.Configuration.GetSection(PortalOptions.SectionName).Get<PortalOptions>() ?? new PortalOptions();
@@ -47,7 +56,16 @@ builder.Services.AddAuthentication(ApplicantClaims.Scheme)
         // Sign-in is per lender, so there is no single login page; the controllers redirect.
         o.Events = new CookieAuthenticationEvents
         {
-            OnRedirectToLogin = ctx => { ctx.Response.Redirect("/"); return Task.CompletedTask; }
+            OnRedirectToLogin = ctx =>
+            {
+                // /a/{code}/account or /application: sign in with that lender, then land there.
+                var parts = (ctx.Request.Path.Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
+                var valid = parts.Length >= 2 && parts[0] == "a" && AMPay.Domain.Portal.PortalApi.IsValidLenderCode(parts[1].ToUpperInvariant());
+                ctx.Response.Redirect(valid
+                    ? $"/a/{parts[1]}/start" + (parts.Length > 2 && parts[2] == "account" ? "?to=account" : "")
+                    : "/");
+                return Task.CompletedTask;
+            }
         };
     });
 

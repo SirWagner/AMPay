@@ -20,7 +20,7 @@
 
 <div class="page-head row-between">
     <div>
-        <h1>@Model.ClientName</h1>
+        @if (ViewBag.Wizard is AMPay.Web.Models.WizardContext titleWizard) { <partial name="_ClientTitle" model="titleWizard" /> } else { <h1>@Model.ClientName</h1> }
         <p class="lede">
             Client <span class="mono">@Model.ClientNumber</span> &middot;
             <partial name="_ClientStatus" model="Model.ClientStatus" />
@@ -29,8 +29,11 @@
     <div class="row-actions">
         @if (Model.CanOpenClientFile)
         {
-            <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId"
-               class="btn btn-outline">Back to client</a>
+            @if (ViewBag.Wizard is null)
+            {
+                <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId"
+                   class="btn btn-outline">Back to client</a>
+            }
             <a asp-controller="Clients" asp-action="CreditCheck" asp-route-id="@Model.ClientId"
                class="btn btn-outline">Next: credit check &rarr;</a>
         }
@@ -40,6 +43,14 @@
         }
     </div>
 </div>
+
+@{ var wizard = ViewBag.Wizard as AMPay.Web.Models.WizardContext; }
+@if (wizard is not null)
+{
+    @Html.Raw("<div class='wizard'>")
+    <partial name="_WizardNav" model="wizard" />
+    @Html.Raw("<div>")
+}
 
 @if (Model.Outstanding.Count > 0)
 {
@@ -251,6 +262,11 @@ else if (Model.ClientStatus == ClientStatus.PendingVerification)
         </div>
     }
 </div>
+
+@if (wizard is not null)
+{
+    @Html.Raw("</div></div>")
+}
 
 @if (Model.CanOpenClientFile && Model.AffordabilityCaptured)
 {

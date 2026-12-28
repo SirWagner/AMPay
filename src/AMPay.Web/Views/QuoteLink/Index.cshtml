@@ -10,19 +10,30 @@
 }
 
 <div class="page-head">
-    <h1 style="font-size:1.35rem;">Your loan quote</h1>
-    <p class="lede">
-        Hello @s.Borrower.FullName. This is exactly what your loan with @Model.Lender will cost.
-        Accept it to receive your credit agreement, or decline it.
-    </p>
+    @if (Model.AgreementReference is not null && q.IsOpen && Model.CanAcceptOnline)
+    {
+        <h1 style="font-size:1.35rem;">Your loan quote and credit agreement - sign online</h1>
+        <p class="lede">
+            Hello @s.Borrower.FullName. Below is exactly what your loan with @Model.Lender will cost, and your credit
+            agreement @Model.AgreementReference. You can <strong>sign online on this page</strong>: no printing, no password, no PIN.
+        </p>
+        <ol class="small" style="margin:.25rem 0 0 1.1rem;">
+            <li>Read the quote below and your <a href="@basePath/agreement.pdf">credit agreement (PDF)</a>.</li>
+            <li>Tick the boxes, type your ID number and your full name.</li>
+            <li>Click <strong>Accept the quote and sign the agreement</strong>. A signed copy is emailed to you.</li>
+        </ol>
+        <p style="margin-top:.75rem;"><a href="#sign" class="btn btn-primary">Go to sign online &darr;</a></p>
+    }
+    else
+    {
+        <h1 style="font-size:1.35rem;">Your loan quote</h1>
+        <p class="lede">
+            Hello @s.Borrower.FullName. This is exactly what your loan with @Model.Lender will cost.
+            Accept it to receive your credit agreement, or decline it.
+        </p>
+    }
 </div>
 
-@if (Model.Stubbed)
-{
-    <div class="stub-banner small" style="margin-bottom:1rem;">
-        Test system: no SMS is really sent. Staff can read the PIN under Messages sent in AM-Pay.
-    </div>
-}
 
 <div class="quote-summary">
     <div><span class="muted small">You receive</span><strong>@Money(cost.LoanAmount)</strong></div>
@@ -66,7 +77,19 @@
 
         @if (q.Status == QuoteStatus.Accepted)
         {
-            <p class="mb-0">You accepted this quote on @SastTime(q.AcceptedUtc!.Value). @Model.Lender will send your credit agreement to sign.</p>
+            <p>You accepted this quote on @SastTime(q.AcceptedUtc!.Value).</p>
+            @if (Model.AgreementSigned)
+            {
+                <p>Your credit agreement @Model.AgreementReference is signed.</p>
+                <a href="@basePath/agreement.pdf" class="btn btn-primary btn-lg">Download your signed agreement</a>
+            }
+            else
+            {
+                <form action="@basePath/agreement" method="post" class="mb-0">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-primary btn-lg">Read and sign your credit agreement</button>
+                </form>
+            }
         }
         else if (q.Status == QuoteStatus.Declined)
         {
@@ -78,28 +101,45 @@
         }
         else
         {
-            @if (!Model.CanAcceptOnline)
+            @if (Model.CanAcceptOnline && Model.AgreementReference is not null)
             {
                 <p>
-                    This quote cannot be accepted online because there is no cell number on it.
-                    Contact @Model.Lender@contact to accept it in the branch.
+                    Read your quote above and your full credit agreement
+                    <a href="@basePath/agreement.pdf"><strong>@Model.AgreementReference (PDF)</strong></a>.
+                    Then tick the boxes, type your ID number and name, and accept and sign in one step.
                 </p>
-            }
-            else
-            {
-                <ol class="steps">
-                    <li>Ask for a one-time PIN. It is sent by SMS to @Model.MaskedMobile.</li>
-                    <li>Tick the three boxes, enter the PIN and accept.</li>
-                </ol>
-
-                <form action="@basePath/pin" method="post" style="margin:.75rem 0 1rem;">
+                <form action="@basePath/accept" method="post" class="quote-accept" id="sign">
                     @Html.AntiForgeryToken()
-                    <button type="submit" class="btn @(Model.PinSent ? "btn-outline" : "btn-primary")">
-                        @(Model.PinSent ? "Send a new PIN" : "Send me a PIN")
-                    </button>
+                    @for (var i = 0; i < Model.Consents.Count; i++)
+                    {
+                        <label class="check consent">
+                            <input type="checkbox" name="consent" value="@i" required />
+                            <span>@Model.Consents[i]</span>
+                        </label>
+                    }
+                    <div class="form-grid" style="margin-top:.75rem;">
+                        <div class="field">
+                            <label for="idNumber">Your ID number</label>
+                            <input id="idNumber" name="idNumber" inputmode="numeric" maxlength="13" autocomplete="off" required />
+                        </div>
+                        <div class="field">
+                            <label for="fullName">Your full name, as your signature</label>
+                            <input id="fullName" name="fullName" maxlength="200" autocomplete="name" required />
+                        </div>
+                    </div>
+                    <label class="check consent">
+                        <input type="checkbox" name="accepted" value="true" required />
+                        <span>
+                            I have read and accept credit agreement @Model.AgreementReference, its costs, the payment schedule, the budget
+                            and the DebiCheck debit order mandate. Typing my name and clicking the button below is my electronic signature.
+                        </span>
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-lg" style="margin-top:.75rem;">Accept the quote and sign the agreement</button>
                 </form>
-
-                @if (Model.PinSent)
+            }
+            else if (Model.CanAcceptOnline)
+            {
+                <p>Tick the three boxes and accept. You then go straight on to read and sign your credit agreement.</p>
                 {
                     <form action="@basePath/accept" method="post" class="quote-accept">
                         @Html.AntiForgeryToken()
@@ -110,12 +150,7 @@
                                 <span>@Model.Consents[i]</span>
                             </label>
                         }
-                        <div class="field" style="max-width:14rem;margin-top:.75rem;">
-                            <label for="pin">PIN</label>
-                            <input id="pin" name="pin" class="pin-input" inputmode="numeric" autocomplete="one-time-code"
-                                   maxlength="6" pattern="\d{6}" required />
-                        </div>
-                        <button type="submit" class="btn btn-primary btn-lg">Accept quote</button>
+                        <button type="submit" class="btn btn-primary btn-lg" style="margin-top:.75rem;">Accept quote and continue to the agreement</button>
                     </form>
                 }
             }

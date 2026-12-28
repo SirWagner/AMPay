@@ -130,6 +130,23 @@ public class Loan
 
     public DateTime? DisbursedUtc { get; set; }
 
+    /// <summary>1: the earlier pricing (fee capitalised, monthly interest). 2: by the day, from the 27 December 2026 notes.</summary>
+    public int PricingVersion { get; set; } = 1;
+    public InterestMethod InterestMethod { get; set; }
+
+    /// <summary>Debt review, dispute, attorneys or death: automatic late messages and charges stop; a person takes over.</summary>
+    public CollectionHold CollectionHold { get; set; }
+    public string? CollectionHoldNote { get; set; }
+    public DateTime? CollectionHoldUtc { get; set; }
+    public string? DisbursedByUserId { get; set; }
+
+    /// <summary>
+    /// Paid out before the client's bank approved a DebiCheck mandate: an exception a manager
+    /// accepted, with <see cref="PayOutExceptionReason"/> saying why.
+    /// </summary>
+    public bool PaidOutWithoutDebiCheck { get; set; }
+    public string? PayOutExceptionReason { get; set; }
+
     /// <summary>When the lender stopped expecting the balance back. Set with <see cref="LoanStatus.WrittenOff"/>.</summary>
     public DateTime? WrittenOffUtc { get; set; }
 
@@ -175,6 +192,9 @@ public class LoanScheduleEntry
 
     /// <summary>VAT on this month's service fee.</summary>
     public decimal VatPortion { get; set; }
+
+    /// <summary>The initiation fee (before VAT) this instalment pays. Zero on version 1 loans, where it was capitalised.</summary>
+    public decimal InitiationFeePortion { get; set; }
 
     /// <summary>What the client is debited this month.</summary>
     public decimal InstalmentTotal { get; set; }

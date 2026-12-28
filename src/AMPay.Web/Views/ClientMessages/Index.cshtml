@@ -1,0 +1,114 @@
+@using AMPay.Domain.Enums
+@using AMPay.Web.Controllers
+@model List<AMPay.Domain.Entities.ClientMessage>
+@{
+    var tab = (string)ViewBag.Tab;
+    var counts = (Dictionary<string, int>)ViewBag.Counts;
+    string When(DateTime utc) => AMPay.Domain.Contracts.ContractFormat.SastTime(utc);
+}
+
+<div class="page-head flex-between">
+    <div>
+        <h1>Client messages</h1>
+        <p class="lede">Reminders, late-payment messages, letters and birthday messages from the LoanFlow message plan.
+            Every message is kept here with what it said, when, where it went and what happened.</p>
+    </div>
+    <div class="btn-row">
+        <a asp-action="Templates" class="btn btn-outline">Wording</a>
+        <form asp-action="RunNow" method="post" class="inline"><button class="btn btn-primary">Run now</button></form>
+    </div>
+</div>
+
+@if (!(bool)ViewBag.AutoOn)
+{
+    <div class="alert alert-warn">Automatic client messages are <strong>off</strong>. Nothing is queued until you turn them on under
+        <a asp-controller="LendingSettings" asp-action="Index">Lending settings</a>.</div>
+}
+<div class="stub-banner" style="margin-bottom:1rem;">No SMS provider is connected yet: SMS messages wait under <em>Waiting for SMS provider</em>. Emails go now.
+    The default notice (L4) and the bureau notice (L5) are never sent electronically: print them and send by registered mail or by hand.</div>
+
+<div class="filter-pills">
+    @foreach (var t in ClientMessagesController.Tabs)
+    {
+        <a asp-action="Index" asp-route-tab="@t.Key" asp-route-clientId="@ViewBag.ClientId" class="pill @(t.Key == tab ? "active" : "")">@t.Label <span class="muted">(@counts[t.Key])</span></a>
+    }
+</div>
+
+<div class="card">
+@if (Model.Count == 0)
+{
+    <div class="card-body"><p class="empty mb-0">Nothing here.</p></div>
+}
+else
+{
+    <div class="table-wrap">
+    <table class="data">
+        <thead><tr><th>Queued</th><th>Message</th><th>Client / loan</th><th>To</th><th>Text</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var m in Model)
+        {
+            <tr>
+                <td class="small" style="white-space:nowrap;">@When(m.CreatedUtc)@if (m.Status == ClientMessageStatus.Scheduled){<br /><span class="muted">goes @When(m.ScheduledForUtc)</span>}</td>
+                <td><strong>@m.Code</strong><br /><span class="small muted">@m.Channel</span></td>
+                <td class="small">
+                    <a asp-controller="Clients" asp-action="Details" asp-route-id="@m.ClientId">@m.Client?.FullName</a>
+                    @if (m.Loan is not null){<br /><a asp-controller="Loans" asp-action="Details" asp-route-id="@m.LoanId" class="mono">@m.Loan.LoanNumber</a>}
+                </td>
+                <td class="small mono" style="max-width:12rem;">@m.To</td>
+                <td class="small" style="white-space:pre-line;max-width:30rem;">
+                    @if (m.Heading is not null){<strong>@m.Heading</strong><br />}
+                    @(m.Body.Length > 400 ? m.Body[..400] + "…" : m.Body)
+                </td>
+                <td class="small">
+                    <strong>@m.Status</strong>
+                    @if (m.Note is not null){<br /><span>@m.Note</span>}
+                    @if (m.TrackingNumber is not null){<br /><span>Tracking: <span class="mono">@m.TrackingNumber</span></span>}
+                    @if (m.PostedOn is not null){<br /><span>Posted @m.PostedOn.Value.ToString("d MMM yyyy")</span>}
+                    @if (m.DeliveryResult is not null){<br /><span>@m.DeliveryResult</span>}
+                </td>
+                <td class="small" style="min-width:12rem;">
+                    @if (m.Channel != MessageChannel.Sms)
+                    {
+                        <a asp-action="Print" asp-route-id="@m.Id" target="_blank" class="btn btn-outline btn-sm">Print</a>
+                    }
+                    @if (m.Status is ClientMessageStatus.Held or ClientMessageStatus.ToReview or ClientMessageStatus.Failed)
+                    {
+                        <form asp-action="Release" method="post" class="inline"><input type="hidden" name="id" value="@m.Id" /><input type="hidden" name="tab" value="@tab" />
+                            <button class="btn btn-primary btn-sm">@(m.Status == ClientMessageStatus.ToReview ? "Checked, send" : "Release")</button></form>
+                    }
+                    @if (m.Status == ClientMessageStatus.ToPost)
+                    {
+                        <details><summary class="btn btn-primary btn-sm">Mark posted</summary>
+                            <form asp-action="MarkPosted" method="post" class="stack-sm">
+                                <input type="hidden" name="id" value="@m.Id" /><input type="hidden" name="tab" value="@tab" />
+                                <label class="small">Date <input type="date" name="postedOn" required /></label>
+                                <label class="small">Registered mail tracking number <input name="trackingNumber" maxlength="100" /></label>
+                                <label class="check small"><input type="checkbox" name="byHand" value="true" /> Delivered by hand instead</label>
+                                <button class="btn btn-primary btn-sm">Save</button>
+                            </form>
+                        </details>
+                    }
+                    @if (m.Status == ClientMessageStatus.Posted)
+                    {
+                        <details><summary class="btn btn-primary btn-sm">Mark delivered</summary>
+                            <form asp-action="MarkDelivered" method="post" class="stack-sm">
+                                <input type="hidden" name="id" value="@m.Id" /><input type="hidden" name="tab" value="@tab" />
+                                <label class="small">Delivered on <input type="date" name="deliveredOn" required /></label>
+                                <label class="small">Signed for by <input name="deliveredTo" maxlength="200" /></label>
+                                <button class="btn btn-primary btn-sm">Save</button>
+                            </form>
+                        </details>
+                    }
+                    @if (m.Status is ClientMessageStatus.Scheduled or ClientMessageStatus.Held or ClientMessageStatus.ToReview or ClientMessageStatus.ToPost or ClientMessageStatus.WaitingForProvider or ClientMessageStatus.Failed)
+                    {
+                        <form asp-action="Cancel" method="post" class="inline" onsubmit="return confirm('Cancel this message?');"><input type="hidden" name="id" value="@m.Id" /><input type="hidden" name="tab" value="@tab" />
+                            <button class="btn btn-outline btn-sm">Cancel</button></form>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+}
+</div>

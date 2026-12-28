@@ -1,0 +1,49 @@
+@model List<LoanCollection>
+@{
+    var b = (NetcashBatch)ViewBag.Batch;
+    var codes = new (string Code, string Label)[]
+    {
+        ("02", "02 Not provided for"), ("03", "03 Debits not allowed"), ("04", "04 Payment stopped"), ("06", "06 Account frozen"),
+        ("08", "08 Account in liquidation"), ("10", "10 Account in sequestration"), ("12", "12 Account closed"), ("14", "14 Account transferred"),
+        ("22", "22 Account effects not cleared"), ("26", "26 No such account"), ("30", "30 No authority to debit"),
+        ("32", "32 Debit contravenes authority"), ("34", "34 Authorisation cancelled"), ("36", "36 Previously stopped"),
+        ("50", "50 Account number invalid"), ("F2", "F2 DebiCheck disputed by payer")
+    };
+}
+
+<div class="page-head flex-between">
+    <div>
+        <h1>Debit results</h1>
+        <p class="lede">@b.BatchName · action date @b.ActionDate.ToString("d MMM yyyy"). Every debit counts as paid unless you give it the bank's unpaid code.</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline">Back</a>
+</div>
+
+<form asp-action="Results" asp-route-id="@b.Id" method="post" class="card">
+    <div class="table-wrap">
+        <table class="data">
+            <thead><tr><th>Loan</th><th>Client</th><th class="num">Amount</th><th>Now</th><th>Unpaid?</th></tr></thead>
+            <tbody>
+                @foreach (var c in Model)
+                {
+                    <tr>
+                        <td>@c.Loan!.LoanNumber</td>
+                        <td>@c.Loan.Client!.FirstName @c.Loan.Client.Surname</td>
+                        <td class="num">R @c.Amount.ToString("N2")</td>
+                        <td>@c.Status@(c.FailureCode is null ? "" : $" ({c.FailureCode})")</td>
+                        <td>
+                            @if (c.Status == CollectionStatus.Scheduled)
+                            {
+                                <select name="unpaid[@c.Id]">
+                                    <option value="">Paid</option>
+                                    @foreach (var (code, label) in codes) { <option value="@code">Unpaid: @label</option> }
+                                </select>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="card-foot"><button type="submit" class="btn btn-primary">Record the results</button></div>
+</form>

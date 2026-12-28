@@ -128,13 +128,20 @@ public class CurrentTenant : ICurrentTenant
         TenantName = await _db.Tenants.Where(t => t.Id == tenantId).Select(t => t.Name).FirstOrDefaultAsync();
     }
 
+    /// <summary>
+    /// The business of the record this request was last allowed to act on. A platform user works
+    /// on any business's client without selecting it first, so Netcash keys follow the record.
+    /// </summary>
+    public Guid? AccessedTenantId { get; private set; }
+
     public void EnsureCanAccess(Guid tenantId)
     {
-        if (IsPlatformUser) return;
+        if (IsPlatformUser) { AccessedTenantId = tenantId; return; }
 
         if (TenantId is null || TenantId != tenantId)
             throw new UnauthorizedAccessException(
                 "This record belongs to another customer account.");
+        AccessedTenantId = tenantId;
     }
 }
 

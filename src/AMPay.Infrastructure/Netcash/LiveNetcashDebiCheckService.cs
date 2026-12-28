@@ -66,7 +66,9 @@ public class LiveNetcashDebiCheckService : INetcashDebiCheckService
 
         var body = BuildAuthenticate(key, request);
         var (xml, error) = await PostAsync("DebiCheckAuthenticate", body, _options.RealTimeTimeoutSeconds, ct);
-        if (error is not null) return NetcashResult<DebiCheckAuthenticateResponse>.Fail(NetcashCodes.GeneralServiceError, error);
+        // The request may already be with the bank (Netcash often closes the call while the client decides),
+        // so this is "no answer yet", never a refusal.
+        if (error is not null) return NetcashResult<DebiCheckAuthenticateResponse>.Fail(NetcashCodes.NoAnswer, error);
 
         var result = ParseAuthenticate(xml!);
         _log.LogInformation("Netcash DebiCheck TT1 for {Reference}: {Outcome}.", request.AccountReference,
@@ -91,7 +93,8 @@ public class LiveNetcashDebiCheckService : INetcashDebiCheckService
             El("BranchCode", r.BranchCode) +
             El("BankAccountNumber", r.BankAccountNumber) +
             El("BankAccountType", r.BankAccountType == BankAccountType.Savings ? "Savings" : "Current") +
-            El("MobileNumber", r.MobileNumber) +
+            // Netcash's guide: web-service cell numbers start with 27 (27821234567).
+            El("MobileNumber", AMPay.Domain.Portal.PortalApi.NormaliseMobile(r.MobileNumber) ?? r.MobileNumber) +
             El("EmailAddress", r.EmailAddress ?? "") +
             El("CollectionAmount", r.CollectionAmount.ToString("0.00", CultureInfo.InvariantCulture)) +
             El("FirstCollectionDiffers", r.FirstCollectionDiffers ? "true" : "false") +
@@ -125,6 +128,13 @@ public class LiveNetcashDebiCheckService : INetcashDebiCheckService
         XNamespace n = Niws;
         string? V(string name) => r.Element(n + name)?.Value.Trim() is { Length: > 0 } v ? v : null;
         var messages = Messages(r);
+
+        // Netcash's own verdict on the call comes first: anything but 000 never reached a bank.
+        var errorCode = V("ErrorCode");
+        if (errorCode is not null && errorCode != NetcashCodes.Success)
+            return NetcashResult<DebiCheckAuthenticateResponse>.Fail(errorCode,
+                $"Netcash did not send the mandate (code {errorCode}: {NetcashCodes.Describe(errorCode)})" +
+                (messages.Count > 0 ? ": " + string.Join("; ", messages) : "."));
 
         var data = new DebiCheckAuthenticateResponse
         {

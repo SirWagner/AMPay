@@ -7,7 +7,7 @@
 }
 
 <div class="page-head">
-    <h1>@wizard.ClientName</h1>
+    <partial name="_ClientTitle" model="wizard" />
     <p class="lede">
         @OnboardingSteps.Caption(OnboardingStep.Banking) &mdash; banking. The account DebiCheck will collect from. Only banks that
         participate in DebiCheck are listed.

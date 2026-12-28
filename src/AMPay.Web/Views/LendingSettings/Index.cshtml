@@ -5,7 +5,7 @@
     <p class="lede">Figures only @ViewBag.TenantName knows. They drive the capital and cooling-off figures on your dashboard.</p>
 </div>
 
-<div class="card" style="max-width:40rem;">
+<div class="card" style="max-width:56rem;">
     <div class="card-body">
         <form asp-action="Index" method="post">
             <div asp-validation-summary="ModelOnly" class="alert alert-error"></div>
@@ -39,6 +39,50 @@
                     change without anyone touching the file: a contract ends, an instalment goes unpaid. A flag that
                     gets worse lands on your follow-up list. Enter 0 to switch the automatic recheck off.
                 </span>
+            </div>
+
+            <h2 class="mt-2">Loan charges</h2>
+            <p class="hint">Apply to loans raised from now on. Loans already raised keep the terms they were agreed on.
+                Settings marked <span class="badge badge-amber">awaiting confirmation</span> use the starting value from the
+                charge notes until the NCR or your compliance officer confirms it.</p>
+            <div class="form-grid">
+                <label class="check"><input asp-for="VatRegistered" /> @Html.DisplayNameFor(m => m.VatRegistered)</label>
+                <div class="field"><label asp-for="VatNumber"></label><input asp-for="VatNumber" /></div>
+                <div class="field"><label asp-for="YearStartMonth"></label><input asp-for="YearStartMonth" type="number" min="1" max="12" />
+                    <span class="hint">For the 5% first loan in the year. <span class="badge badge-amber">awaiting confirmation</span></span></div>
+                <div class="field"><label asp-for="YearStartDay"></label><input asp-for="YearStartDay" type="number" min="1" max="28" /></div>
+                <label class="check"><input asp-for="PriorLoansThisLenderOnly" /> @Html.DisplayNameFor(m => m.PriorLoansThisLenderOnly) <span class="badge badge-amber">awaiting confirmation</span></label>
+                <label class="check"><input asp-for="InterestOnInitiationFee" /> @Html.DisplayNameFor(m => m.InterestOnInitiationFee)</label>
+                <label class="check"><input asp-for="KeepInitiationFeeOnSettlement" /> @Html.DisplayNameFor(m => m.KeepInitiationFeeOnSettlement)</label>
+                <label class="check"><input asp-for="CpiFullMonthForPart" /> @Html.DisplayNameFor(m => m.CpiFullMonthForPart)</label>
+                <label class="check"><input asp-for="ServiceFeeAfterFinalDue" /> @Html.DisplayNameFor(m => m.ServiceFeeAfterFinalDue)</label>
+                <label class="check"><input asp-for="CpiAfterFinalDue" /> @Html.DisplayNameFor(m => m.CpiAfterFinalDue)</label>
+                <label class="check"><input asp-for="DevelopmentalCreditProvider" /> @Html.DisplayNameFor(m => m.DevelopmentalCreditProvider)</label>
+                <label class="check"><input asp-for="EarlyTerminationCharge" /> @Html.DisplayNameFor(m => m.EarlyTerminationCharge)</label>
+                <div class="field"><label asp-for="CpiProvider"></label><input asp-for="CpiProvider" /><span class="hint">Kepler is the fallback.</span></div>
+            </div>
+
+            <h2 class="mt-2">Client messages</h2>
+            <div class="form-grid">
+                <label class="check"><input asp-for="AutoMessagesOn" /> @Html.DisplayNameFor(m => m.AutoMessagesOn)</label>
+                <span class="hint">Off until you turn it on. When on, reminders, late-payment messages, letters and birthday
+                    messages are queued for events from that day only. SMS waits in the queue until an SMS provider is connected.</span>
+                <div class="field"><label asp-for="ReminderDaysBefore"></label><input asp-for="ReminderDaysBefore" type="number" min="1" max="10" /></div>
+                <div class="field"><label asp-for="MissedDaysAfter"></label><input asp-for="MissedDaysAfter" type="number" min="1" max="10" /></div>
+                <div class="field"><label asp-for="HelpDaysAfter"></label><input asp-for="HelpDaysAfter" type="number" min="1" max="30" /></div>
+                <div class="field"><label asp-for="LateLetterDaysAfter"></label><input asp-for="LateLetterDaysAfter" type="number" min="1" max="30" /></div>
+                <div class="field"><label asp-for="DefaultNoticeBusinessDaysAfter"></label><input asp-for="DefaultNoticeBusinessDaysAfter" type="number" min="1" max="60" />
+                    <span class="hint">Legal action stays blocked until 20 business days after default and 10 after the notice is delivered. Those limits are fixed by law.</span></div>
+                <div class="field"><label asp-for="OtpMinutes"></label><input asp-for="OtpMinutes" type="number" min="1" max="60" /></div>
+            </div>
+
+            <h2 class="mt-2">Letter details</h2>
+            <p class="hint">Letters are held, and you are alerted, until these are filled in.</p>
+            <div class="form-grid">
+                <div class="field"><label asp-for="SignatoryName"></label><input asp-for="SignatoryName" /></div>
+                <div class="field"><label asp-for="SignatoryTitle"></label><input asp-for="SignatoryTitle" /></div>
+                <div class="field"><label asp-for="BankDetailsForLetters"></label><input asp-for="BankDetailsForLetters" placeholder="Bank, account name, account number, branch code" /></div>
+                <div class="field"><label asp-for="BureauName"></label><input asp-for="BureauName" /></div>
             </div>
 
             <button type="submit" class="btn btn-primary">Save</button>

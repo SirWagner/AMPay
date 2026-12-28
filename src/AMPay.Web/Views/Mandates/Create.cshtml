@@ -1,3 +1,4 @@
+@inject Microsoft.Extensions.Options.IOptions<AMPay.Infrastructure.Netcash.NetcashOptions> NetcashOptions
 @model AMPay.Web.Models.CreateMandateModel
 @{
     ViewData["Title"] = "New DebiCheck mandate";
@@ -16,10 +17,15 @@
     </p>
 </div>
 
-@if (capability is not null)
+@if (capability is not null && !(capability.State == AMPay.Web.Services.CapabilityState.Stubbed && NetcashOptions.Value.Live.DebiCheck))
 {
     <partial name="_NetcashCapability" model="capability" />
 }
+
+<div class="alert alert-warn">
+    <strong>Have the client open their banking app now.</strong> Their bank shows the DebiCheck request
+    the moment you send it, and it lapses if they do not approve it within about a minute.
+</div>
 
 <form asp-action="Create" method="post">
     <input type="hidden" asp-for="ClientId" />
@@ -155,7 +161,7 @@
         </div>
         <div class="card-foot">
             <button type="submit" class="btn btn-primary" disabled="@(!canSubmit)">
-                Submit to Netcash
+                Send to the client's bank
             </button>
             <a asp-controller="Clients" asp-action="Details" asp-route-id="@Model.ClientId" class="btn btn-outline">Cancel</a>
 

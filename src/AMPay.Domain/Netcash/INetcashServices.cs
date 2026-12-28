@@ -119,6 +119,10 @@ public interface INetcashDebitOrderService
         AddMandateRequest request,
         CancellationToken ct = default);
 
+    /// <summary>RequestMandateData / RetrieveMandateData - where each eMandate stands. Read-only.</summary>
+    Task<NetcashResult<IReadOnlyList<MandateDataStatus>>> GetMandateStatusesAsync(string debitOrderServiceKey, CancellationToken ct = default) =>
+        Task.FromResult(NetcashResult<IReadOnlyList<MandateDataStatus>>.Fail(NetcashCodes.GeneralServiceError, "Netcash is not live on this system."));
+
     /// <summary>RequestActionDate - confirm a date is a valid banking action date before submitting.</summary>
     Task<NetcashResult<DateTime>> RequestActionDateAsync(
         string debitOrderServiceKey,
@@ -191,6 +195,9 @@ public interface ICreditBureauClient
     /// bureau has not answered yet ("file not ready").
     /// </summary>
     Task<NetcashResult<byte[]>> FetchReportAsync(string fileToken, CancellationToken ct = default);
+
+    /// <summary>The bureau score that came with the report, when the bureau gives one (Experian's Compuscore).</summary>
+    int? ScoreFor(string fileToken) => null;
 }
 
 /// <summary>The bureaus Netcash reaches, with their risk-report instruction codes.</summary>
@@ -208,7 +215,23 @@ public record CreditCheckRequest(
     string Surname,
     string FirstName,
     CreditBureau Bureau,
-    int ReasonCode = CreditCheckReasons.CreditApplication);
+    int ReasonCode = CreditCheckReasons.CreditApplication,
+    CreditCheckSubject? Subject = null);
+
+/// <summary>
+/// What a direct bureau enquiry needs beyond the ID number and names (Experian Normal Search):
+/// gender M or F, date of birth, physical address and postal code, and the cell number.
+/// </summary>
+public record CreditCheckSubject(
+    char? Gender,
+    DateTime? DateOfBirth,
+    string? MiddleNames,
+    string? Address1,
+    string? Address2,
+    string? Address3,
+    string? Address4,
+    string? PostalCode,
+    string? Cell);
 
 /// <summary>The bureau reason codes Netcash lists (field 450).</summary>
 public static class CreditCheckReasons

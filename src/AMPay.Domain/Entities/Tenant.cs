@@ -73,6 +73,43 @@ public class Tenant
     /// </summary>
     public int ScreeningRecheckDays { get; set; } = 30;
 
+    // ---- Charges (the lender's settings in the 27 December 2026 charge notes) ----
+
+    /// <summary>VAT-registered: VAT is added to the initiation and service fees. The VAT number is <see cref="VatNumber"/>.</summary>
+    public bool VatRegistered { get; set; }
+    public int YearStartMonth { get; set; } = 1;
+    public int YearStartDay { get; set; } = 1;
+    public bool PriorLoansThisLenderOnly { get; set; } = true;
+    public bool InterestOnInitiationFee { get; set; }
+    public bool KeepInitiationFeeOnSettlement { get; set; } = true;
+    public bool CpiFullMonthForPart { get; set; } = true;
+    public bool ServiceFeeAfterFinalDue { get; set; } = true;
+    public bool CpiAfterFinalDue { get; set; }
+    public bool DevelopmentalCreditProvider { get; set; }
+    public bool EarlyTerminationCharge { get; set; }
+    public string CpiProvider { get; set; } = "Universal";
+
+    // ---- Letters and messages ----
+
+    /// <summary>The person allowed to sign letters, and their title.</summary>
+    public string? SignatoryName { get; set; }
+    public string? SignatoryTitle { get; set; }
+    /// <summary>The verified bank details clients pay into, as printed on letters.</summary>
+    public string? BankDetailsForLetters { get; set; }
+    /// <summary>The credit bureau the lender reports to.</summary>
+    public string? BureauName { get; set; } = "Experian";
+    public int ReminderDaysBefore { get; set; } = 3;
+    public int MissedDaysAfter { get; set; } = 1;
+    public int HelpDaysAfter { get; set; } = 5;
+    public int LateLetterDaysAfter { get; set; } = 7;
+    public int DefaultNoticeBusinessDaysAfter { get; set; } = 10;
+    public int OtpMinutes { get; set; } = 10;
+
+    /// <summary>Automatic client messages (reminders, late notices, birthdays). Off until a person turns them on.</summary>
+    public bool AutoMessagesOn { get; set; }
+    /// <summary>Only events on or after this SAST day start automatic messages, so turning them on never messages the whole book about the past.</summary>
+    public DateTime? AutoMessagesFrom { get; set; }
+
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedUtc { get; set; }
 

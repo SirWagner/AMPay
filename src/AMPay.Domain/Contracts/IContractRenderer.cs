@@ -17,7 +17,8 @@ public interface IContractRenderer
 {
     /// <param name="snapshotHash">Printed in the footer so a printed page can be matched to the record.</param>
     /// <param name="signature">Adds a signature page when the pack has been signed.</param>
-    byte[] RenderPdf(ContractSnapshot snapshot, string snapshotHash, ContractSignatureRecord? signature = null);
+    /// <param name="logo">The lender's logo (PNG or JPEG), printed at the top of the first page.</param>
+    byte[] RenderPdf(ContractSnapshot snapshot, string snapshotHash, ContractSignatureRecord? signature = null, byte[]? logo = null);
 }
 
 public static class ContractFormat

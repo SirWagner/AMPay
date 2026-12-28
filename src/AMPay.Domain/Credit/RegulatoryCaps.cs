@@ -26,7 +26,13 @@ public enum CapType
     /// <summary>Credit life premium per month as a share of the balance: R4.50 per R1 000.</summary>
     CreditLifeMonthlyRateMax = 11,
     /// <summary>VAT rate. 15%.</summary>
-    VatRate = 12
+    VatRate = 12,
+    /// <summary>The repo rate. Yearly interest maximums are the repo rate plus a margin per kind of credit. 7.25%.</summary>
+    RepoRate = 13,
+    /// <summary>Initiation fee: never more than this share of the principal, before VAT. 15%.</summary>
+    InitiationFeePrincipalShareMax = 14,
+    /// <summary>Default (section 129) letter: the court tariff for a registered letter of demand. R59.</summary>
+    DefaultLetterFee = 15
 }
 
 /// <summary>
@@ -57,15 +63,26 @@ public record RegulatoryCaps
     public decimal CreditLifeMonthlyRateMax { get; init; } = 0.0045m;
     public decimal VatRate { get; init; } = 0.15m;
 
+    public decimal RepoRate { get; init; } = 0.0725m;
+    public decimal InitiationFeePrincipalShareMax { get; init; } = 0.15m;
+    public decimal DefaultLetterFee { get; init; } = 59m;
+
     /// <summary>The defaults seeded into the table.</summary>
     public static RegulatoryCaps Statutory { get; } = new();
 
     /// <summary>Initiation fee ceiling for a principal, excluding VAT.</summary>
-    public decimal MaximumInitiationFee(decimal principal)
+    public decimal MaximumInitiationFee(decimal principal) => MaximumInitiationFee(principal, null, null, null);
+
+    /// <summary>
+    /// Initiation fee ceiling before VAT: the lowest of base + share above the threshold, the
+    /// maximum, and 15% of the principal. A kind of credit (home loans, developmental credit)
+    /// may bring its own base, threshold and maximum.
+    /// </summary>
+    public decimal MaximumInitiationFee(decimal principal, decimal? baseFee, decimal? threshold, decimal? max)
     {
         if (principal <= 0) return 0m;
-        var fee = InitiationFeeBase + Math.Max(0m, principal - InitiationFeeThreshold) * InitiationFeeMarginalRate;
-        return Math.Min(fee, InitiationFeeMax);
+        var fee = (baseFee ?? InitiationFeeBase) + Math.Max(0m, principal - (threshold ?? InitiationFeeThreshold)) * InitiationFeeMarginalRate;
+        return Math.Min(Math.Min(fee, max ?? InitiationFeeMax), principal * InitiationFeePrincipalShareMax);
     }
 
     /// <summary>Short-term credit under the regulations: small and quick.</summary>
@@ -96,6 +113,9 @@ public record RegulatoryCaps
         CapType.UnsecuredAnnualRateMax => UnsecuredAnnualRateMax,
         CapType.CreditLifeMonthlyRateMax => CreditLifeMonthlyRateMax,
         CapType.VatRate => VatRate,
+        CapType.RepoRate => RepoRate,
+        CapType.InitiationFeePrincipalShareMax => InitiationFeePrincipalShareMax,
+        CapType.DefaultLetterFee => DefaultLetterFee,
         _ => null
     };
 
@@ -114,6 +134,9 @@ public record RegulatoryCaps
         CapType.UnsecuredAnnualRateMax => this with { UnsecuredAnnualRateMax = value },
         CapType.CreditLifeMonthlyRateMax => this with { CreditLifeMonthlyRateMax = value },
         CapType.VatRate => this with { VatRate = value },
+        CapType.RepoRate => this with { RepoRate = value },
+        CapType.InitiationFeePrincipalShareMax => this with { InitiationFeePrincipalShareMax = value },
+        CapType.DefaultLetterFee => this with { DefaultLetterFee = value },
         _ => this
     };
 
@@ -131,11 +154,15 @@ public record RegulatoryCaps
         CapType.UnsecuredAnnualRateMax => "Unsecured credit interest - per year (repo + 21%)",
         CapType.CreditLifeMonthlyRateMax => "Credit life - per month, share of balance",
         CapType.VatRate => "VAT rate",
+        CapType.RepoRate => "Repo rate (yearly maximums are repo plus a margin)",
+        CapType.InitiationFeePrincipalShareMax => "Initiation fee - never above this share of the principal",
+        CapType.DefaultLetterFee => "Default letter (s129) - court tariff (R)",
         _ => type.ToString()
     };
 
     /// <summary>True for caps entered as a fraction (0.05 = 5%), false for rands and months.</summary>
     public static bool IsRate(CapType type) => type is CapType.InitiationFeeMarginalRate
         or CapType.ShortTermFirstLoanMonthlyRate or CapType.ShortTermRepeatLoanMonthlyRate
-        or CapType.UnsecuredAnnualRateMax or CapType.CreditLifeMonthlyRateMax or CapType.VatRate;
+        or CapType.UnsecuredAnnualRateMax or CapType.CreditLifeMonthlyRateMax or CapType.VatRate
+        or CapType.RepoRate or CapType.InitiationFeePrincipalShareMax;
 }
